@@ -138,7 +138,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.8';
+const VERSION='V12.9';
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
 const GOOGLE_CLIENT_ID='586047120992-v6evqrq8q6n54vgfj3pcg1l3ac73c4o6.apps.googleusercontent.com';
@@ -267,8 +267,8 @@ function render(){
   const logged=!!(session&&S.me&&S.me.approved===true);
   $('nav').classList.toggle('hidden',!logged);$('syncBtn').classList.toggle('hidden',!logged);
   $('who').textContent=logged?(nameOf(myId())+' · '+({supervisor:'Supervisor',jefe:'Jefe de mantenimiento',operario:'Operario'}[role()]||role())):'Mundo Facilitas';
-  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos'].includes(S.view))||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
-  const V={login:vLogin,signup:vSignup,pending:vPending,recovery:vRecovery,inicio:vInicio,tareas:vTareas,registrar:vRegistrar,repuestos:vRepuestos,mas:vMas,perfil:vPerfil,asignar:vAsignar,usuarios:vUsuarios,informes:vInformes,ayuda:vAyuda,maquinas:vMaquinas,maquina:vMaquina,emergencia:vEmergencia,pedidos:vPedidos,inventario:vInventario,preventivo:vPreventivo,calendario:vCalendario,plan:vPlan,planedit:vPlanEdit,maqedit:vMaqEdit,avisos:vAvisos,escanear:vEscanear};
+  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','planilla'].includes(S.view))||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
+  const V={login:vLogin,signup:vSignup,pending:vPending,recovery:vRecovery,inicio:vInicio,tareas:vTareas,registrar:vRegistrar,repuestos:vRepuestos,mas:vMas,perfil:vPerfil,asignar:vAsignar,usuarios:vUsuarios,informes:vInformes,ayuda:vAyuda,maquinas:vMaquinas,maquina:vMaquina,emergencia:vEmergencia,pedidos:vPedidos,inventario:vInventario,preventivo:vPreventivo,calendario:vCalendario,plan:vPlan,planedit:vPlanEdit,maqedit:vMaqEdit,avisos:vAvisos,escanear:vEscanear,planilla:vPlanilla};
   if(!logged&&!['login','signup','pending','recovery','ayuda'].includes(S.view))S.view='login';
   if(S.view!=='escanear'&&typeof stopScan==='function')stopScan();
   $('app').innerHTML=(V[S.view]||vInicio)();
@@ -339,6 +339,7 @@ function vInicio(){
   return `<h2>Hola, ${esc(S.me.first_name||'')} 👋</h2>
 ${S.v11Missing&&isSup()?`<div class="err" style="margin-bottom:12px">Falta instalar el SQL de la V11 en Supabase (compañeros, emergencias, pedidos y avisos).</div>`:''}
 ${pushBanner()}
+${plCard()}
 ${(()=>{const u=unreadNotices();return u.length?u.slice(0,3).map(noticeCard).join('')+(u.length>3?`<p class="small"><a href="#" onclick="go('avisos');return false">Ver los ${u.length} avisos nuevos</a></p>`:''):''})()}
 <div class="stats">
  <div class="stat red" onclick="go('tareas',{taskFilter:'mias',taskStatus:'activas'})"><b>${pend}</b><span>Mis tareas pendientes</span></div>
@@ -691,6 +692,80 @@ async function newPart(btn){
   }catch(e){toast(/add_spare_part|function|schema cache/i.test(e.message)?'Falta instalar el SQL de la V10 en Supabase (función add_spare_part).':e.message,'bad')}});
 }
 
+/* ===================== V12.9: PLANILLAS DE HERRERÍA Y EDILICIO ===================== */
+const PL_HER=[{g:'A',t:'Reparación de moldes',it:['Patys','Panchos','Molde']},{g:'B',t:'Reparación de carros de hornos',it:['Cambiar ruedas','Cambiar horquillas','Soldar estructura rota']},{g:'C',t:'Reparación de carros de enfriado',it:['Cambiar ruedas','Cambiar horquillas','Soldar estructura rota']}];
+const plEmpty=sec=>({sec,date:today(),q:{},free:[{t:'',q:''}],mat:[{id:'',q:''}],notes:''});
+let PL=store.get('mat129_pl',null);
+const plSave=()=>store.set('mat129_pl',PL);
+const plSecs=()=>isBoss()?STK.filter(x=>x.k):STK.filter(x=>x.k&&x.k===mySec());
+function plStart(){if(!PL||!plSecs().some(x=>x.k===PL.sec)){const s=plSecs()[0];PL=s?plEmpty(s.k):null}return PL}
+const plQty=v=>{const n=Number(String(v).replace(',','.'));return Number.isFinite(n)&&n>0?n:0};
+function plCard(){const s=mySec();if(!s)return '';const i=secInfo(s);return `<div class="card" style="cursor:pointer;border:2px solid #f0c419;background:#fffbea" onclick="go('planilla')"><div class="line"><div><div class="title">${i.ic} Planilla de ${esc(i.l)}</div><div class="muted small">Cargá lo que hiciste hoy y los materiales usados (se descuentan de tu stock)</div></div><span class="muted">›</span></div></div>`}
+function plMatOptions(sec,sel){const mine=S.inv.filter(i=>partSec(i)===sec),gen=S.inv.filter(i=>!partSec(i));
+  const o=i=>`<option value="${i.id}" ${String(sel)===String(i.id)?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_name)} (hay ${i.stock_quantity})</option>`;
+  return `<option value="">Elegí material…</option><optgroup label="${esc(secInfo(sec).ic+' Stock de '+secInfo(sec).l)}">${mine.map(o).join('')}</optgroup>${gen.length?`<optgroup label="🔩 Stock de Mantenimiento">${gen.map(o).join('')}</optgroup>`:''}`}
+function vPlanilla(){
+  if(!plSecs().length)return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Planillas</h2><div class="info">Las planillas son para Herrería y Mantenimiento edilicio. Si sos de uno de esos sectores, pedile al supervisor que te cambie la especialidad en Usuarios.</div>`;
+  const tab=S.plTab||(isBoss()?'historial':'nueva');
+  const head=`<button class="btn ghost sm" onclick="go('${isBoss()?'mas':'inicio'}')">← ${isBoss()?'Más':'Inicio'}</button><h2>📝 Planillas de trabajo</h2>
+<div class="seg"><button class="${tab==='nueva'?'on':''}" onclick="S.plTab='nueva';render()">Nueva planilla</button><button class="${tab==='historial'?'on':''}" onclick="S.plTab='historial';loadPlanillas()">Historial</button></div>`;
+  if(tab==='historial')return head+plHist();
+  plStart();const sec=PL.sec,si=secInfo(sec),her=sec==='Herrería';
+  const qIn=(key,val)=>`<input type="number" min="0" step="1" inputmode="numeric" style="width:84px;text-align:center" value="${esc(val??'')}" oninput="PL.q['${key}']=this.value;plSave()">`;
+  return head+`${plSecs().length>1?`<div class="seg" style="margin-bottom:8px">${plSecs().map(x=>`<button class="${sec===x.k?'on':''}" onclick="PL=plEmpty('${x.k}');plSave();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
+<div class="card"><h3>${si.ic} ${her?'Herrería':'Mantenimiento edilicio'} · ${esc(nameOf(myId()))}</h3>
+<label>Fecha</label><input type="date" value="${esc(PL.date)}" max="${today()}" onchange="PL.date=this.value;plSave()">
+${her?PL_HER.map(g=>`<h3 style="margin:16px 0 4px">${g.g}- ${esc(g.t)}</h3>${g.it.map((x,j)=>`<div class="line list-item" style="padding:6px 0"><div>${j+1}- ${esc(x)}</div>${qIn(g.g+(j+1),PL.q[g.g+(j+1)])}</div>`).join('')}`).join(''):''}
+<h3 style="margin:16px 0 4px">${her?'D- Tareas varias':'Tareas'}</h3>
+<div class="muted small">Escribí la tarea y la cantidad.</div>
+${PL.free.map((f,i)=>`<div class="partrow"><input placeholder="${her?'Ej: Reparar portón, soldar baranda…':'Ej: Pintar pared depósito, cambiar cortina baño…'}" value="${esc(f.t)}" oninput="PL.free[${i}].t=this.value;plSave()"><input type="number" min="0" step="1" inputmode="numeric" placeholder="Cant." value="${esc(f.q)}" oninput="PL.free[${i}].q=this.value;plSave()"><button onclick="PL.free.splice(${i},1);if(!PL.free.length)PL.free.push({t:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
+<button class="btn ghost sm" style="margin-top:8px" onclick="PL.free.push({t:'',q:''});plSave();render()">＋ Agregar tarea</button>
+<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>
+${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this.value;plSave()">${plMatOptions(sec,m.id)}</select><input type="number" min="1" step="1" inputmode="numeric" placeholder="Cant." value="${esc(m.q)}" oninput="PL.mat[${i}].q=this.value;plSave()"><button onclick="PL.mat.splice(${i},1);if(!PL.mat.length)PL.mat.push({id:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
+<button class="btn ghost sm" style="margin-top:8px" onclick="PL.mat.push({id:'',q:''});plSave();render()">＋ Agregar material</button>
+${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en Repuestos → «Ingresó un repuesto o material».</div>`}
+<label>Observaciones (opcional)</label><textarea style="min-height:64px" oninput="PL.notes=this.value;plSave()">${esc(PL.notes)}</textarea>
+<button class="btn block ok" style="margin-top:12px" onclick="savePlanilla(this)">💾 Guardar planilla</button>
+<button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo cargado en la planilla?')){PL=plEmpty(PL.sec);plSave();render()}">Limpiar planilla</button></div>`}
+function plItems(){const her=PL.sec==='Herrería',out=[];
+  if(her)PL_HER.forEach(g=>g.it.forEach((x,j)=>{const q=plQty(PL.q[g.g+(j+1)]);if(q)out.push({grupo:g.g+'- '+g.t,tarea:x,cant:q})}));
+  PL.free.forEach(f=>{const t=f.t.trim();if(t)out.push({grupo:her?'D- Tareas varias':'Tareas',tarea:t,cant:plQty(f.q)||null})});return out}
+async function savePlanilla(btn){
+  if(!PL.date)return toast('Poné la fecha','bad');
+  const items=plItems();
+  const mats=[];for(const m of PL.mat.filter(m=>m.id)){const q=Number(m.q),it=S.inv.find(i=>String(i.id)===String(m.id));
+    if(!Number.isInteger(q)||q<=0)return toast('Revisá la cantidad de '+(it?.part_name||'material'),'bad');
+    const tot=PL.mat.filter(x=>x.id===m.id).reduce((s,x)=>s+Number(x.q),0);if(it&&tot>Number(it.stock_quantity))return toast(`No hay stock suficiente de ${it.part_name} (hay ${it.stock_quantity})`,'bad');
+    if(!mats.some(x=>x.id===m.id))mats.push({id:m.id,code:it?.part_code||'',name:it?.part_name||'',cant:tot})}
+  if(!items.length&&!mats.length)return toast('La planilla está vacía: cargá al menos una cantidad o una tarea','bad');
+  if(!confirm(`¿Guardar la planilla del ${fmtD(PL.date)}?${mats.length?'\n\nSe descuentan del stock:\n'+mats.map(m=>`• ${m.cant} × ${m.name}`).join('\n'):''}`))return;
+  await busy(btn,async()=>{
+    try{await api('/rest/v1/sector_logs',{method:'POST',prefer:'return=minimal',body:{user_id:myId(),sector:PL.sec,log_date:PL.date,items,materials:mats,notes:PL.notes.trim()||null}})}
+    catch(e){return toast(/sector_logs|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.9 en Supabase.':'No se guardó: '+e.message,'bad')}
+    const fails=[];const lbl=(PL.sec==='Herrería'?'Planilla Herrería ':'Planilla Edilicio ')+fmtD(PL.date);
+    for(const m of mats){try{await rpc('register_spare_part_movement',{p_part_id:m.id,p_movement_type:'retiro',p_quantity:m.cant,p_machine_code:null,p_machine_name:lbl,p_work_task_id:null,p_unit_cost:null,p_notes:lbl,p_original_movement_id:null})}catch(e){fails.push(m.name+': '+e.message)}}
+    PL=plEmpty(PL.sec);plSave();S.plList=null;
+    if(fails.length)alert('La planilla se guardó, pero NO se descontaron estos materiales:\n\n'+fails.join('\n')+'\n\nAvisale al supervisor.');
+    else toast(mats.length?'Planilla guardada y materiales descontados':'Planilla guardada','good');
+    await refresh();S.plTab='historial';loadPlanillas();
+  })}
+async function loadPlanillas(){render();try{S.plList=await api('/rest/v1/sector_logs?select=*&order=log_date.desc,created_at.desc&limit=200');S.plMissing=false}catch(e){S.plList=[];S.plMissing=true}if(S.view==='planilla')render()}
+function plSummary(p){return (p.items||[]).map(x=>`${x.cant!=null?x.cant+' × ':''}${x.tarea}`).join(' · ')}
+function plHist(){
+  if(S.plList==null){setTimeout(loadPlanillas,0);return '<div class="card muted">Cargando…</div>'}
+  if(S.plMissing)return '<div class="err">Falta correr el SQL de la V12.9 en Supabase (planillas).</div>';
+  const f=S.plF||'todos';let list=S.plList;if(f!=='todos')list=list.filter(p=>p.sector===f);
+  return `${isBoss()?`<div class="seg" style="margin-bottom:8px">${[['todos','Todas'],...STK.filter(x=>x.k).map(x=>[x.k,x.ic+' '+x.l])].map(([k,l])=>`<button class="${f===k?'on':''}" onclick="S.plF='${k}';render()">${l}</button>`).join('')}</div>
+<div class="line" style="margin-bottom:8px"><div class="muted small">${list.length} planilla${list.length===1?'':'s'}</div><button class="btn sec sm" onclick="plDownload(this)">⬇️ Excel</button></div>`:''}
+<div class="card">${list.map(p=>{const si=secInfo(p.sector);return `<details class="list-item"><summary><b>${fmtD(p.log_date)}</b> · ${si.ic} ${esc(si.l)}${isBoss()?' · '+esc(nameOf(p.user_id)):''}<div class="muted small">${esc(plSummary(p).slice(0,140))||'Sin tareas'}</div></summary>
+<table class="mini" style="margin-top:6px"><tr><td><b>Grupo</b></td><td><b>Tarea</b></td><td><b>Cant.</b></td></tr>${(p.items||[]).map(x=>`<tr><td>${esc(x.grupo)}</td><td>${esc(x.tarea)}</td><td>${x.cant??''}</td></tr>`).join('')}</table>
+${(p.materials||[]).length?`<div class="small" style="margin-top:6px"><b>Materiales:</b> ${p.materials.map(m=>esc(m.cant+' × '+m.name)).join(', ')}</div>`:''}${p.notes?`<div class="muted small" style="margin-top:4px">${esc(p.notes)}</div>`:''}</details>`}).join('')||'<p class="muted">Todavía no hay planillas.</p>'}</div>`}
+function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Planillas de Herrería y Mantenimiento edilicio',sub,
+  head:['Fecha','Sector','Operario','Grupo','Tarea','Cantidad','Materiales usados','Observaciones'],w:[12,22,22,34,40,10,50,40],
+  rows:list.flatMap(p=>{const its=(p.items||[]).length?p.items:[{grupo:'',tarea:'',cant:null}],mat=(p.materials||[]).map(m=>m.cant+' × '+m.name).join(', ');
+    return its.map((x,k)=>[fmtD(p.log_date),secInfo(p.sector).l,nameOf(p.user_id),x.grupo,x.tarea,x.cant!=null?Number(x.cant):'',k?'':mat,k?'':(p.notes||'')])})}}
+async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
+  const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
 /* ===================== PEDIDOS DE REPUESTOS E INSUMOS ===================== */
 let PQ={kind:'repuesto',part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:''};
 function vPedidos(){
@@ -901,7 +976,7 @@ async function delHist(btn,id){const h=S.hist.find(x=>x.id===id);if(!h||!confirm
 
 /* ===================== MÁS ===================== */
 function vMas(){const it=(v,ic,t)=>`<a href="#" onclick="go('${v}');return false"><span class="ic">${ic}</span>${t}<span class="ar">›</span></a>`;
-  return `<h2>Más</h2><div class="card menu">${it('preventivo','🛠','Preventivo del mes')}${isSup()?it('plan','📋','Plan preventivo'):''}${it('calendario','📅','Calendario de producción')}${it('avisos','📣',isBoss()?'Avisos (mandar aviso)':'Avisos')}${it('maquinas','🏭','Máquinas y criticidad')}${it('pedidos','📦','Pedidos de repuestos e insumos')}${it('perfil','👤','Mi perfil y avisos')}${isBoss()?it('asignar','🗂️','Asignar tarea'):''}${isSup()?it('usuarios','👥','Usuarios (invitar y eliminar)'):''}${isSup()?it('informes','📊','Informes a Google Drive (Excel)'):''}${it('ayuda','❓','Ayuda e instalación')}</div>
+  return `<h2>Más</h2><div class="card menu">${it('preventivo','🛠','Preventivo del mes')}${isSup()?it('plan','📋','Plan preventivo'):''}${it('calendario','📅','Calendario de producción')}${it('avisos','📣',isBoss()?'Avisos (mandar aviso)':'Avisos')}${it('maquinas','🏭','Máquinas y criticidad')}${it('pedidos','📦','Pedidos de repuestos e insumos')}${isBoss()||mySec()?it('planilla','📝','Planillas Herrería / Edilicio'):''}${it('perfil','👤','Mi perfil y avisos')}${isBoss()?it('asignar','🗂️','Asignar tarea'):''}${isSup()?it('usuarios','👥','Usuarios (invitar y eliminar)'):''}${isSup()?it('informes','📊','Informes a Google Drive (Excel)'):''}${it('ayuda','❓','Ayuda e instalación')}</div>
 ${installBox()}<button class="btn ghost block" onclick="if(confirm('¿Cerrar sesión en este celular?'))logout()">Cerrar sesión</button><p class="muted small" style="text-align:center">Matenimiento Facilitas ${VERSION}</p>`}
 function vPerfil(){const p=S.me;return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Mi perfil</h2><div class="card">
 <div class="row"><div><label>Nombre</label><input id="fFirst" value="${esc(p.first_name||'')}"></div><div><label>Apellido</label><input id="fLast" value="${esc(p.last_name||'')}"></div></div>
@@ -1331,6 +1406,7 @@ async function buildReport(){
   if(!S.v124Missing){try{const hist=await fetchAll('/rest/v1/machine_history?select=*&order=machine_code.asc,event_date.desc.nullslast');
     sheets.push({name:'Historial máquinas',title:'Cambios y arreglos anteriores de las máquinas',sub:'Historial completo cargado por el jefe y el supervisor (no depende del período) · Generado '+fmtDT(new Date()),head:['Código','Máquina','Fecha','Tipo','Qué se hizo','Quién lo hizo','Externo','Costo','Cargó','Foto 1','Foto 2','Foto 3'],w:[10,30,18,22,60,26,9,14,22,12,12,12],
       rows:hist.map(h=>{const m=MACHINES.find(x=>x.id===h.machine_code);return [h.machine_code,m?.name||h.machine_name||'',histDate(h),(HKIND[h.kind]||h.kind||'').replace(/^\S+ /,''),h.description,h.done_by||'',h.external?'Sí':'No',h.cost!=null?{n:Number(h.cost),f:3}:'',nameOf(h.created_by),...fotos(h.photo_urls)]})})}catch{}}
+  try{const pl=await fetchAll(`/rest/v1/sector_logs?select=*&order=log_date.asc&log_date=gte.${from}&log_date=lte.${to}`);if(pl.length)sheets.push(plSheet(pl,`Del ${fmtD(from)} al ${fmtD(to)} · ${pl.length} planillas`))}catch{}
   await addPmSheets(sheets,from,to);
   return {blob:xlsx(sheets),name:`Mantenimiento Facilitas ${from} a ${to}.xlsx`,summary:`${parts.length} partes · ${tasks.length} tareas · ${moves.length} movimientos de repuestos`};
 }
