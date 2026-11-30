@@ -139,7 +139,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.10';
+const VERSION='V12.11';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -442,7 +442,7 @@ function startDraftFromTask(id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
   D={...emptyDraft(),taskId:id,machine:m?machineLabel(m):(t.machine_label?'__other':''),other:m?'':(t.machine_label||''),status:t.status==='terminado'?'terminado':'en_proceso'};saveDraft();go('registrar')}
 function machineOptions(sel,withOther=true){const groups={};MACHINES.forEach(m=>(groups[m.sector]??=[]).push(m));
   return `<option value="">Elegí equipo…</option>`+Object.entries(groups).map(([g,ms])=>`<optgroup label="${esc(g)}">${ms.map(m=>`<option value="${esc(machineLabel(m))}" ${sel===machineLabel(m)?'selected':''}>${esc(machineLabel(m))}</option>`).join('')}</optgroup>`).join('')+(withOther?`<option value="__other" ${sel==='__other'?'selected':''}>Otro equipo / instalación / edilicio</option>`:'')}
-function partOptions(sel){return `<option value="">Elegí repuesto…</option>`+movableInv().map(i=>`<option value="${i.id}" ${sel===i.id?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}
+function partOptions(sel,genOnly){return `<option value="">Elegí repuesto…</option>`+movableInv().filter(i=>!genOnly||!partSec(i)).map(i=>`<option value="${i.id}" ${sel===i.id?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}
 /* ===================== V12.8: STOCK POR SECTOR (Herrería y Mantenimiento edilicio) ===================== */
 const STK=[{k:'',l:'Mantenimiento',ic:'🔩'},{k:'Herrería',l:'Herrería',ic:'⚒️'},{k:'Mantenimiento edilicio',l:'Edilicio',ic:'🏢'}];
 const partSec=i=>i?.stock_sector||'';
@@ -568,25 +568,28 @@ function myOpenWithdrawals(){
   const returned={};S.moves.filter(m=>m.movement_type==='devolucion'&&m.original_movement_id).forEach(m=>returned[m.original_movement_id]=(returned[m.original_movement_id]||0)+m.quantity);
   return S.moves.filter(m=>m.movement_type==='retiro'&&m.performed_by===myId()).map(m=>({...m,left:m.quantity-(returned[m.id]||0)})).filter(m=>m.left>0);
 }
+function repTabs(){const cur=S.repSec||'';return `<div class="seg" style="margin-bottom:12px">${STK.map(x=>`<button class="${cur===x.k?'on':''}" onclick="S.repSec='${x.k}';IN=emptyIn();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`}
 function vRepuestos(){
-  if(mySec()&&!isBoss())return vRepSector();
+  const curSec=isBoss()?(S.repSec||''):mySec();
+  if(curSec)return vRepSector(curSec);
+  IN.sec='';
   const q=S.invQ.toLowerCase();
   let list=S.inv.filter(i=>!q||[i.part_code,i.part_name,i.machine_name,i.machine_code,i.storage_location,partMachText(i)].some(v=>String(v||'').toLowerCase().includes(q)));
   if(S.invMach)list=list.filter(i=>partFits(i,S.invMach)||partIsGeneral(i));
   if(S.invLow)list=list.filter(i=>Number(i.stock_quantity)<=Number(i.minimum_stock));
-  list=secFilter(list,S.stk??(mySec()||'todos'));
+  list=list.filter(i=>!partSec(i));
   const types=[['retiro','Retiro'],['devolucion','Devolución']];if(MV.type==='entrada')MV.type='retiro';
   const opens=myOpenWithdrawals();
   const names=Object.fromEntries(S.inv.map(i=>[i.id,i.part_code+' · '+i.part_name]));
   const myReq=S.reqs.filter(r=>r.requested_by===myId()&&['pendiente','pedido'].includes(r.status)).length,openReq=S.reqs.filter(r=>r.status==='pendiente').length;
-  return `<h2>Repuestos</h2>
+  return `${isBoss()?repTabs():''}<h2>🔩 Repuestos de Mantenimiento</h2>
 ${ingresoCard()}
-<button class="btn block" style="margin-bottom:12px;min-height:56px;font-size:17px" onclick="go('inventario')">📋 INVENTARIO <span style="font-weight:400;font-size:14px">· ${S.inv.length} repuestos y sus máquinas</span></button>
+<button class="btn block" style="margin-bottom:12px;min-height:56px;font-size:17px" onclick="go('inventario')">📋 INVENTARIO <span style="font-weight:400;font-size:14px">· ${S.inv.filter(i=>!partSec(i)).length} repuestos y sus máquinas</span></button>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir repuestos o insumos</div><div class="muted small">${isBoss()?`${openReq} pedido${openReq===1?'':'s'} sin pedir todavía`:`Le avisa al supervisor · tenés ${myReq} pedido${myReq===1?'':'s'} abierto${myReq===1?'':'s'}`}</div></div><span class="muted">›</span></div></div>
 <div class="card"><h3>Registrar movimiento</h3>
 <div class="seg" style="margin-bottom:4px">${types.map(([k,l])=>`<button class="${MV.type===k?'on':''}" onclick="MV.type='${k}';render()">${l}</button>`).join('')}</div>
 ${MV.type==='devolucion'?(opens.length?`<label>¿Qué retiro tuyo devolvés?</label><select onchange="MV.orig=this.value;const o=S.moves.find(x=>x.id===this.value);MV.part=o?.part_id||''">${'<option value="">Elegí…</option>'+opens.map(o=>`<option value="${o.id}" ${MV.orig===o.id?'selected':''}>${esc(names[o.part_id]||'Repuesto')} · ${fmtDT(o.created_at)} · quedan ${fq(S.inv.find(x=>x.id===o.part_id),o.left)}</option>`).join('')}</select>`:'<div class="info" style="margin-top:10px">No tenés retiros pendientes de devolución. Solo se puede devolver algo que retiraste vos.</div>')
- :`<label>Repuesto</label><select onchange="MV.part=this.value">${MV.type==='entrada'?'<option value="">Elegí repuesto…</option>'+movableInv().map(i=>`<option value="${i.id}" ${MV.part===i.id?'selected':''}>${esc(i.part_code+' · '+i.part_name)} (hay ${fq(i,i.stock_quantity)})</option>`).join(''):partOptions(MV.part)}</select>`}
+ :`<label>Repuesto</label><select onchange="MV.part=this.value">${MV.type==='entrada'?'<option value="">Elegí repuesto…</option>'+S.inv.filter(i=>!partSec(i)).map(i=>`<option value="${i.id}" ${MV.part===i.id?'selected':''}>${esc(i.part_code+' · '+i.part_name)} (hay ${fq(i,i.stock_quantity)})</option>`).join(''):partOptions(MV.part,true)}</select>`}
 <div class="row"><div><label>Cantidad</label><input type="number" min="1" step="any" inputmode="decimal" value="${esc(MV.qty)}" oninput="MV.qty=this.value"></div>
 ${MV.type==='entrada'?`<div><label>Costo unitario (opcional)</label><input type="number" min="0" step="0.01" inputmode="decimal" value="${esc(MV.cost)}" oninput="MV.cost=this.value"></div>`:''}</div>
 ${MV.type==='retiro'?`<label>Para qué equipo</label><select onchange="MV.machine=this.value">${machineOptions(MV.machine,false)}</select>`:''}
@@ -594,16 +597,14 @@ ${MV.type==='retiro'?`<label>Para qué equipo</label><select onchange="MV.machin
 ${(MV.type!=='devolucion'||opens.length)?`<button class="btn block ${MV.type==='retiro'?'':'ok'}" onclick="saveMove(this)">${MV.type==='retiro'?'➖ Descontar del stock':'➕ Sumar al stock'}</button>`:''}
 <p class="muted small">Si usaste repuestos en un trabajo, es más cómodo cargarlos desde <b>Registrar</b>: se guardan junto con el trabajo.</p></div>
 <h2>Inventario</h2>
-${mySec()?`<div class="info" style="margin-bottom:8px">${secInfo(mySec()).ic} Tu stock de <b>${esc(secInfo(mySec()).l)}</b>: solo lo modifican los de tu sector (y el jefe o el supervisor). También aparece en el inventario general.</div>`:''}
-${secSeg('stk')}
 <input placeholder="🔎 Buscar código, nombre o equipo" value="${esc(S.invQ)}" oninput="S.invQ=this.value;clearTimeout(window._iq);window._iq=setTimeout(()=>{const y=scrollY;render();scrollTo(0,y);const e=$('invSearch');e.focus();e.setSelectionRange(e.value.length,e.value.length)},350)" id="invSearch" style="margin-bottom:8px">
 <select onchange="S.invMach=this.value;render()" style="margin-bottom:8px"><option value="">🏭 Todas las máquinas</option>${MACHINES.map(m=>`<option value="${esc(m.id)}" ${S.invMach===m.id?'selected':''}>Sirve para ${esc(machineLabel(m))}</option>`).join('')}</select>
-<div class="seg"><button class="${!S.invLow?'on':''}" onclick="S.invLow=false;render()">Todos (${S.inv.length})</button><button class="${S.invLow?'on':''}" onclick="S.invLow=true;render()">Bajo mínimo (${S.inv.filter(i=>Number(i.stock_quantity)<=Number(i.minimum_stock)).length})</button></div>
+<div class="seg"><button class="${!S.invLow?'on':''}" onclick="S.invLow=false;render()">Todos (${S.inv.filter(i=>!partSec(i)).length})</button><button class="${S.invLow?'on':''}" onclick="S.invLow=true;render()">Bajo mínimo (${S.inv.filter(i=>!partSec(i)&&Number(i.stock_quantity)<=Number(i.minimum_stock)).length})</button></div>
 ${S.v124Missing&&isBoss()?'<div class="err" style="margin-bottom:12px">Falta correr el SQL de la V12.4 en Supabase (máquinas de cada repuesto e historial de arreglos).</div>':''}
 <div class="card">${list.slice(0,300).map(i=>{const low=Number(i.stock_quantity)<=Number(i.minimum_stock),mt=partMachText(i,true),ed=S.editPart===String(i.id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div><div class="small" style="color:var(--blue)">${mt?(partIsGeneral(i)?'🔧 ':'🏭 ')+esc(mt):'<span class="muted">Sin máquina asignada</span>'}</div></div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div></div>${low?'<span class="badge b-urg">Reponer</span>':''}
 ${isBoss()&&!S.v124Missing?`<button class="btn ghost sm" style="margin-top:6px" onclick="editPartMach('${esc(String(i.id))}')">${ed?'✕ Cerrar':'✏️ Máquinas / stock'}</button>`:''}
 ${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock pertenece?</label><div class="row"><div><select id="psec_${esc(String(i.id))}">${STK.map(x=>`<option value="${esc(x.k)}" ${partSec(i)===x.k?'selected':''}>${x.ic} ${esc(x.l)}</option>`).join('')}</select></div><div><button class="btn sec block sm" onclick="savePartSec(this,'${esc(String(i.id))}')">Guardar stock</button></div></div><label style="margin-top:8px">¿Para qué máquinas sirve ${esc(i.part_name)}?</label>${machPicker('e',partMachCodes(i))}<button class="btn block sm" style="margin-top:8px" onclick="savePartMach(this,'${esc(String(i.id))}')">Guardar máquinas</button></div>`:''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>
-<h2>Últimos movimientos</h2><div class="card">${S.moves.slice(0,40).map(m=>`<div class="list-item"><div class="line"><div><div class="title">${esc(names[m.part_id]||'Repuesto')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.machine_code||m.machine_name?' · '+esc(m.machine_code||m.machine_name):''}</div>${m.notes?`<div class="muted small">${esc(m.notes)}</div>`:''}</div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${fq(S.inv.find(x=>x.id===m.part_id),m.quantity)} ${MOVE[m.movement_type]||''}</span></div></div>`).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`;
+<h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>!partSec(S.inv.find(x=>x.id===m.part_id))).slice(0,40).map(m=>`<div class="list-item"><div class="line"><div><div class="title">${esc(names[m.part_id]||'Repuesto')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.machine_code||m.machine_name?' · '+esc(m.machine_code||m.machine_name):''}</div>${m.notes?`<div class="muted small">${esc(m.notes)}</div>`:''}</div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${fq(S.inv.find(x=>x.id===m.part_id),m.quantity)} ${MOVE[m.movement_type]||''}</span></div></div>`).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`;
 }
 /* ===================== V12.10: REPUESTOS DE HERRERÍA Y EDILICIO (carga simple de stock) ===================== */
 const EDI_MATS=['Pintura','Cortina sanitaria','Pincel','Rodillo','Lija','Masilla','Enduido','Diluyente','Cinta de papel','Silicona'];
@@ -618,8 +619,8 @@ function rsTarget(r,sec){ // {name,code,cm,desc}
   if(r.k==='horq')return {name:'Horquillas',code:'HER-HORQ'};
   if(r.k==='hierro')return {name:'Hierro · '+r.car.trim(),code:'HER-H-'+slug(r.car),cm:true,desc:r.car.trim()};
   const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():'');return {name:n,code:'EDI-'+slug(n)}}
-function vRepSector(){
-  const sec=mySec(),her=sec==='Herrería',si=secInfo(sec);
+function vRepSector(sec){
+  const her=sec==='Herrería',si=secInfo(sec);
   if(!RS||RS.sec!==sec){RS=rsEmpty(sec);rsSave()}
   const mine=S.inv.filter(i=>partSec(i)===sec).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
   const low=i=>Number(i.stock_quantity)<=Number(i.minimum_stock);
@@ -632,7 +633,7 @@ function vRepSector(){
     if(r.k==='horq')return row(i,'Horquillas',`<div style="flex:1"></div>${inp(i,'q','Cant.','90px',1)}`);
     if(r.k==='hierro'){n++;return row(i,'Hierro '+n,`<div style="flex:1">${inp(i,'car','Características (ej: caño cuadrado 40x40 1,6 mm)')}</div>${inp(i,'q','Metros','90px',1)}`)}
     return `<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px;margin-top:6px"><input list="ediMats" placeholder="Material" value="${esc(r.mat)}" oninput="RS.rows[${i}].mat=this.value;rsSave()"><input placeholder="Característica" value="${esc(r.car)}" oninput="RS.rows[${i}].car=this.value;rsSave()">${inp(i,'q','Cant.','',1)}</div>`}).join('');
-  return `<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>
+  return `${isBoss()?repTabs():''}<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>
 <div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Los hierros van en metros (podés poner decimales: 1,5).':'Si el material ya existe con la misma característica, se suma a ese.'}</p>
 ${her?'':`<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px" class="muted small"><b>Material</b><b>Característica</b><b>Cantidad</b></div><datalist id="ediMats">${EDI_MATS.map(m=>`<option value="${m}">`).join('')}</datalist>`}
 ${rows}
@@ -640,8 +641,8 @@ ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.p
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
-<h2>Mi stock</h2><div class="card">${mine.map(i=>`<div class="list-item"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div>`).join('')||'<p class="muted">Todavía no hay nada cargado.</p>'}</div>
-<p class="muted small">Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="go('planilla');return false">planilla</a>.</p>
+<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2><div class="card">${mine.map(i=>`<div class="list-item"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div>`).join('')||'<p class="muted">Todavía no hay nada cargado.</p>'}</div>
+<p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="go('planilla');return false">planilla</a>.`}</p>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir materiales</div><div class="muted small">Le avisa al supervisor</div></div><span class="muted">›</span></div></div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>ids.has(m.part_id)).slice(0,30).map(m=>{const it=S.inv.find(x=>x.id===m.part_id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(it?.part_name||'')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.notes?' · '+esc(m.notes):''}</div></div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${esc(fq(it,m.quantity))}</span></div></div>`}).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`}
 async function saveRS(btn){
@@ -675,10 +676,10 @@ const openReqs=()=>(S.reqs||[]).filter(r=>['pendiente','pedido'].includes(r.stat
 function ingresoCard(){
   const reqs=openReqs(),auto=IN.mode==='stock'&&IN.part?reqs.filter(r=>String(r.part_id)===String(IN.part)):[];
   const others=reqs.filter(r=>!auto.includes(r));
-  return `<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Ingresó un repuesto o material</h3><p class="muted small" style="margin-top:-4px">Sumalo al inventario apenas llega. Lo puede cargar cualquiera del equipo; los materiales de Herrería y Edilicio, solo ese sector.</p>
+  return `<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Sumá el repuesto apenas llega. Lo puede cargar cualquiera del equipo.</p>
 <div class="seg" style="margin-bottom:4px"><button class="${IN.mode==='stock'?'on':''}" onclick="IN.mode='stock';render()">Ya está en la lista</button><button class="${IN.mode==='nuevo'?'on':''}" onclick="IN.mode='nuevo';IN.part='';IN.req='';render()">Es un repuesto nuevo</button></div>
-${IN.mode==='stock'?`<label>Repuesto o material</label><select onchange="IN.part=this.value;IN.req='';render()"><option value="">Elegí…</option>${movableInv().map(i=>`<option value="${i.id}" ${String(IN.part)===String(i.id)?'selected':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}</select>`
-:`${inSecs().length>1?`<label>¿A qué stock va?</label><div class="seg" style="margin:0">${inSecs().map(x=>`<button class="${(IN.sec??mySec())===x.k?'on':''}" onclick="IN.sec='${x.k}';IN.cano=false;render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
+${IN.mode==='stock'?`<label>Repuesto o material</label><select onchange="IN.part=this.value;IN.req='';render()"><option value="">Elegí…</option>${S.inv.filter(i=>!partSec(i)).map(i=>`<option value="${i.id}" ${String(IN.part)===String(i.id)?'selected':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}</select>`
+:`${false?`<label>¿A qué stock va?</label><div class="seg" style="margin:0">${inSecs().map(x=>`<button class="${(IN.sec??mySec())===x.k?'on':''}" onclick="IN.sec='${x.k}';IN.cano=false;render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
 ${false?`<label>¿Qué ingresó?</label><div class="seg" style="margin:0"><button class="${IN.cano?'':'on'}" onclick="IN.cano=false;render()">🔩 Material / repuesto</button><button class="${IN.cano?'on':''}" onclick="IN.cano=true;render()">📏 Caño (en metros)</button></div>`:''}
 ${IN.cano&&(IN.sec??mySec())==='Herrería'?`<div class="row"><div><label>Tipo</label><select onchange="IN.ctipo=this.value">${CANO_T.map(t=>`<option ${IN.ctipo===t?'selected':''}>${t}</option>`).join('')}</select></div><div><label>Medida</label><input value="${esc(IN.cmed)}" oninput="IN.cmed=this.value" placeholder="Ej: 40x40 · 1&quot;"></div></div>
 <div class="row"><div><label>Espesor (mm)</label><input value="${esc(IN.cesp)}" oninput="IN.cesp=this.value" inputmode="decimal" placeholder="Ej: 1,6"></div><div><label>Ubicación</label><input value="${esc(IN.loc)}" oninput="IN.loc=this.value" placeholder="Estante / rack"></div></div>`:`<div class="row"><div><label>Código</label><input value="${esc(IN.code)}" oninput="IN.code=this.value" placeholder="Ej: ROD-6204"></div><div><label>Ubicación</label><input value="${esc(IN.loc)}" oninput="IN.loc=this.value" placeholder="Estante / cajón"></div></div>
@@ -723,10 +724,10 @@ function vInventario(){
   const q=(S.invQ2||'').toLowerCase(),byM=S.invBy==='maq',low=i=>Number(i.stock_quantity)<=Number(i.minimum_stock);
   let list=[...S.inv].sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
   if(q)list=list.filter(i=>[i.part_code,i.part_name,i.storage_location,secInfo(partSec(i)).l,...invMachNames(i)].some(v=>String(v||'').toLowerCase().includes(q)));
-  list=secFilter(list,S.stk2??'todos');
+  list=isBoss()?secFilter(list,S.stk2??'todos'):list.filter(i=>partSec(i)===mySec());
   const head=`<button class="btn ghost sm" onclick="go('repuestos')">← Repuestos</button><h2>📋 Inventario de repuestos</h2>
 <div class="seg"><button class="${!byM?'on':''}" onclick="S.invBy='rep';render()">Por repuesto</button><button class="${byM?'on':''}" onclick="S.invBy='maq';render()">Por máquina</button></div>
-${secSeg('stk2','todos')}
+${isBoss()?secSeg('stk2','todos'):''}
 <input id="inv2Search" placeholder="🔎 Buscar repuesto, código o máquina" value="${esc(S.invQ2||'')}" oninput="S.invQ2=this.value;clearTimeout(window._iq2);window._iq2=setTimeout(()=>{render();const e=$('inv2Search');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)" style="margin-bottom:8px">
 <div class="line" style="margin-bottom:10px"><div class="muted small">${list.length} repuesto${list.length===1?'':'s'} · ${list.filter(low).length} bajo mínimo</div><button class="btn sec sm" onclick="invDownload(this)">⬇️ Excel</button></div>`;
   const qtyBox=i=>`<div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low(i)?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div>`;
