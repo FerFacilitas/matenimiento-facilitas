@@ -1,5 +1,5 @@
-// Matenimiento Facilitas V12.13 — red primero, caché solo si no hay conexión + avisos push
-const CACHE='matenimiento-v12-13';
+// Matenimiento Facilitas V12.14 — red primero, caché solo si no hay conexión + avisos push
+const CACHE='matenimiento-v12-14';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable-192.png','./icon-maskable-512.png','./logo-facilitas.jpg','./logo-app.png','./apple-touch-icon.png','./jsqr.js','./qrcode.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
