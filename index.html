@@ -140,7 +140,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.12';
+const VERSION='V12.13';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -522,6 +522,7 @@ function workBanner(){if(S.view==='registrar')return '';const aw=activeWork();
   return aw.length?aw.map(t=>`<div class="card" style="border:3px solid #f0c419;background:#fffbea"><div class="title">⏱ Trabajando en ${esc(t.machine_label||'—')}</div><div class="muted small">${t.via_qr?'Iniciado con QR':esc(t.description.slice(0,70))} · desde ${fmtDT(t.started_at)} · <b>${hhmm(taskSeconds(t))}</b>${t.paused_at?' · en pausa':''}</div>
 <button class="btn block" style="margin-top:10px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 GUARDAR Y FINALIZAR TAREA</button></div>`).join(''):startBtn()}
 function openWork(id){if(D.taskId!==id)startDraftFromTask(id);else go('registrar');D.status='terminado';saveDraft();render()}
+async function startQrWorkBtn(btn,code){const m=MACHINES.find(x=>x.id===code);if(!m)return;await busy(btn,()=>startQrWork(m))}
 async function startQrWork(m){const label=machineLabel(m);
   try{const id=await rpc('start_qr_work',{p_machine_label:label});await refresh();
     const t=S.tasks.find(x=>x.id===id);D={...(D.taskId===id?D:emptyDraft()),taskId:id,machine:label,other:'',status:'terminado'};saveDraft();
@@ -546,6 +547,7 @@ function vRegistrar(){
   return `<h2>Registrar trabajo</h2>
 ${workBanner()}
 <button class="btn block" style="margin-bottom:12px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='registrar';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button>
+${!lt&&D.machine&&D.machine!=='__other'&&MACHINES.some(m=>machineLabel(m)===D.machine)?`<div class="card" style="border:2px dashed #f0c419;background:#fffbea"><div class="small">⚠️ Elegiste <b>${esc(D.machine)}</b> pero el trabajo <b>todavía no empezó</b> (no corre el reloj).</div><button class="btn block" style="margin-top:8px;min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="startQrWorkBtn(this,'${esc((MACHINES.find(m=>machineLabel(m)===D.machine)||{}).id||'')}')">▶ EMPEZAR AHORA EN ESTA MÁQUINA</button></div>`:''}
 ${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vinculado a: <b>${esc(lt.via_qr?'Trabajo iniciado con QR':lt.description.slice(0,60))}</b>${lt.started_at?` · ⏱ ${hhmm(taskSeconds(lt))}${lt.status==='terminado'?' (finalizado)':' (en curso: se finaliza al guardar)'}`:''}</div>`:''}
 <div class="card">
 <label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;if(!D.taskId){const t=S.tasks.find(t=>isMine(t)&&t.status!=='terminado'&&t.machine_label===this.value);if(t){D.taskId=t.id;saveDraft();return render()}}saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
@@ -560,7 +562,7 @@ ${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><
 <div class="thumbs">${D.photos.map((u,i)=>`<div><img src="${esc(u)}" alt="Foto ${i+1}"><button onclick="D.photos.splice(${i},1);saveDraft();render()" aria-label="Quitar foto">×</button></div>`).join('')}</div>
 ${D.photos.length<MAX_PHOTOS?`<label class="btn ghost sm" style="margin-top:8px;display:inline-flex;font-weight:700" id="phBtn">📷 Sacar o elegir foto<input type="file" accept="image/*" multiple class="hidden" onchange="addPhotos(this)"></label>`:''}
 <label>Aviso para el siguiente turno (opcional)</label><textarea id="dNext" style="min-height:64px" oninput="D.next=this.value;saveDraft()" placeholder="Qué quedó pendiente, qué hay que vigilar…">${esc(D.next)}</textarea>
-${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId()&&D.status==='terminado';return fin?`<button class="btn block" style="min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="saveWork(this)">💾 GUARDAR Y FINALIZAR TAREA</button><p class="muted small" style="text-align:center;margin:4px 0 0">Al guardar queda registrada la hora de fin (⏱ ${hhmm(taskSeconds(lt))} hasta ahora).</p>`:`<button class="btn block" onclick="saveWork(this)">💾 Guardar trabajo</button>`})()}
+${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId();return `<button class="btn block" style="min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="saveWork(this)">💾 GUARDAR Y FINALIZAR TAREA</button><p class="muted small" style="text-align:center;margin:4px 0 0">${fin?`Al guardar queda registrada la hora de fin (⏱ ${hhmm(taskSeconds(lt))} hasta ahora).`:'Al guardar queda registrado el trabajo.'}</p>`})()}
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo escrito?')){D=emptyDraft();saveDraft();render()}">Limpiar formulario</button></div>
 <div class="card"><h3>Cerrar turno</h3><p class="muted small">Registra el fin de tu turno con el aviso de arriba para el turno entrante. Si hay un trabajo cargado sin guardar, primero guardalo.</p><button class="btn sec block" onclick="closeShift(this)">🔚 Cerrar mi turno</button></div>`;
 }
@@ -1029,7 +1031,8 @@ ${local.length&&isBoss()&&!S.critMissing?`<div class="card alta"><div class="tit
 function vMaquina(){const m=MACHINES.find(x=>x.id===S.mach);if(!m)return vMaquinas();const lbl=machineLabel(m);
   const tasks=S.tasks.filter(t=>machIdOf(t.machine_label)===m.id),works=S.parts.filter(p=>machIdOf(p.machine_label)===m.id),mv=S.moves.filter(x=>x.machine_code===m.id),names=Object.fromEntries(S.inv.map(i=>[i.id,i.part_name]));
   return `<button class="btn ghost sm" onclick="go('maquinas')">← Máquinas</button><h2>${esc(lbl)}</h2><p class="muted">${esc(m.sector)}${m.location?' · '+esc(m.location):''}${m.type?' · '+esc(m.type):''}${m.brand?' · '+esc(m.brand):''}</p>${m.notes?`<p class="muted small">${esc(m.notes)}</p>`:''}
-<div class="actions" style="margin-bottom:12px"><button class="btn sm" onclick="D={...emptyDraft(),machine:'${esc(lbl)}'};saveDraft();go('registrar')">📝 Registrar trabajo aquí</button>${isBoss()?`<button class="btn sec sm" onclick="go('asignar',{preMach:'${esc(lbl)}'})">＋ Asignar tarea</button><button class="btn ghost sm" onclick="machineLabelPng(this,'${m.id}')">🏷️ Etiqueta QR</button>`:''}</div>
+<button class="btn block" style="margin-bottom:10px;min-height:60px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="startQrWorkBtn(this,'${m.id}')">▶ EMPEZAR TRABAJO EN ESTA MÁQUINA</button>
+<div class="actions" style="margin-bottom:12px">${isBoss()?`<button class="btn sec sm" onclick="go('asignar',{preMach:'${esc(lbl)}'})">＋ Asignar tarea</button><button class="btn ghost sm" onclick="machineLabelPng(this,'${m.id}')">🏷️ Etiqueta QR</button>`:''}</div>
 ${critCard(m)}
 ${histBox(m)}
 ${machinePlanBox(m)}
