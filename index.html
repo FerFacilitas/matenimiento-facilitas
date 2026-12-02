@@ -14,6 +14,7 @@
 <link rel="icon" href="./icon-192.png">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
+[data-part]{cursor:pointer}
 :root{--red:#b72c37;--red-d:#7e1928;--red-l:#fbe9eb;--yel:#f5c400;--yel-l:#fff7d1;--ink:#1d1d1f;--mut:#6b6b73;--line:#e4e4e8;--bg:#f5f5f7;--ok:#1d7a4c;--ok-l:#e3f4ea;--warn:#a15c00;--warn-l:#fff1dc;--blue:#1d5fa8;--blue-l:#e6effa;--r:14px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
@@ -139,7 +140,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.11';
+const VERSION='V12.12';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -245,7 +246,7 @@ async function refresh(manual){
       api('/rest/v1/profiles?select=id,first_name,last_name,specialty,role,approved,shift_start,shift_end&order=first_name.asc'),
       api('/rest/v1/work_tasks?select=*&order=created_at.desc&limit=400'),
       api('/rest/v1/shift_parts?select=*&order=created_at.desc&limit=150'),
-      api('/rest/v1/spare_parts_inventory?select=*&order=part_code.asc&limit=2000'),
+      api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null&order=part_code.asc&limit=2000'),
       api('/rest/v1/spare_parts_movements?select=*&order=created_at.desc&limit=300')]);
     Object.assign(S,{profiles,tasks,parts,inv,moves,loaded:true});
     try{const cr=await api('/rest/v1/machine_criticality?select=*');S.crit=Object.fromEntries(cr.map(r=>[r.machine_code,r]));S.critMissing=false}
@@ -253,6 +254,7 @@ async function refresh(manual){
     try{const [pm,hi]=await Promise.all([api('/rest/v1/spare_part_machines?select=part_id,machine_code&limit=20000'),loadHist(true)]);
       const o={};pm.forEach(r=>(o[r.part_id]??=[]).push(r.machine_code));S.partMach=o;S.hist=hi;S.v124Missing=false}
     catch(e){S.v124Missing=true}
+    if(isBoss()){try{S.backlog=await api('/rest/v1/task_backlog?select=*&order=created_at.asc&limit=500');S.blMissing=false}catch(e){S.backlog=[];S.blMissing=true}}
     try{const [h,r]=await Promise.all([api('/rest/v1/work_task_helpers?select=*&order=created_at.asc&limit=3000'),api('/rest/v1/part_requests?select=*&order=created_at.desc&limit=300')]);S.helpers=h;S.reqs=r;S.v11Missing=false}
     catch(e){S.v11Missing=true}
     await loadV12();if(manual)S.pmOrders={};
@@ -280,19 +282,29 @@ const afterRender={};
 
 /* ===================== INGRESO ===================== */
 function vLogin(){return `<div class="login-wrap"><img class="login-logo" src="./logo-facilitas.jpg" alt="Facilitas">
-<div class="card"><h3>Ingresar</h3>
-<label>Correo electrónico</label><input id="lEmail" type="email" autocomplete="username" inputmode="email" value="${esc(store.get('mat10_last_email',''))}">
-<label>Contraseña</label><input id="lPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin($('lBtn'))">
+<form class="card" method="post" action="#" onsubmit="event.preventDefault();doLogin($('lBtn'))"><h3>Ingresar</h3>
+<label>Correo electrónico</label><input id="lEmail" name="email" type="email" autocomplete="username" inputmode="email" value="${esc(store.get('mat10_last_email',''))}">
+<label>Contraseña</label><input id="lPass" name="password" type="password" autocomplete="current-password" value="${esc(credGet()?.p||'')}">
 <label class="small" style="font-weight:400"><input type="checkbox" id="lShow" style="width:auto" onchange="$('lPass').type=this.checked?'text':'password'"> Mostrar contraseña</label>
-<button class="btn block" id="lBtn" onclick="doLogin(this)">Ingresar</button>
-<div class="actions"><button class="btn ghost sm" onclick="doForgot(this)">Olvidé mi contraseña</button><button class="btn sec sm" onclick="go('signup')">Crear cuenta</button></div></div>
+<label class="small" style="font-weight:700"><input type="checkbox" id="lRemember" style="width:auto" ${store.get('mat1212_remember',true)?'checked':''}> 🔒 Recordar contraseña en este celular</label>
+<button class="btn block" id="lBtn" type="submit">Ingresar</button>
+<div class="actions"><button class="btn ghost sm" type="button" onclick="doForgot(this)">Olvidé mi contraseña</button><button class="btn sec sm" type="button" onclick="go('signup')">Crear cuenta</button></div></form>
 ${installBox()}<p class="muted small" style="text-align:center">Matenimiento Facilitas ${VERSION} · <a href="#" onclick="go('ayuda');return false">Cómo instalar en el celular</a></p></div>`}
+/* V12.12: recordar contraseña en este celular (queda guardada solo en este teléfono) */
+const credGet=()=>{const c=store.get('mat1212_cred',null);if(!c)return null;try{return {e:c.e,p:decodeURIComponent(escape(atob(c.p)))}}catch{return null}};
+const credSet=(e,p)=>store.set('mat1212_cred',{e,p:btoa(unescape(encodeURIComponent(p)))});
+async function silentLogin(){const c=credGet();if(!c||store.get('mat1212_out',false))return false;
+  try{const s=await raw('/auth/v1/token?grant_type=password',{method:'POST',auth:false,body:{email:c.e,password:c.p}});saveSession(s);return true}
+  catch(e){if(e.status===400)store.del('mat1212_cred');return false}}
 async function doLogin(btn){
   const email=$('lEmail').value.trim(),password=$('lPass').value;
   if(!email||!password)return toast('Completá correo y contraseña','bad');
   await busy(btn,async()=>{try{
     const s=await raw('/auth/v1/token?grant_type=password',{method:'POST',auth:false,body:{email,password}});
-    saveSession(s);store.set('mat10_last_email',email);await start();
+    saveSession(s);store.set('mat10_last_email',email);store.del('mat1212_out');
+    const rem=$('lRemember')?.checked;store.set('mat1212_remember',!!rem);rem?credSet(email,password):store.del('mat1212_cred');
+    try{if(rem&&window.PasswordCredential&&navigator.credentials)navigator.credentials.store(new PasswordCredential({id:email,password}))}catch{}
+    await start();
   }catch(e){toast(/banned/i.test(e.message)?'Tu usuario fue dado de baja. Hablá con el supervisor.':/invalid/i.test(e.message)?'Correo o contraseña incorrectos. Si no te acordás, tocá «Olvidé mi contraseña».':/not confirmed/i.test(e.message)?'Falta confirmar el correo: abrí el mail que te llegó y tocá el enlace.':e.message,'bad')}});
 }
 async function doForgot(btn){
@@ -327,7 +339,7 @@ async function savePendingProfile(btn){const first_name=$('pFirst').value.trim()
 function vRecovery(){return `<div class="login-wrap"><div class="card"><h3>Nueva contraseña</h3><label>Escribí tu nueva contraseña (mínimo 8)</label><input id="nPass" type="password" autocomplete="new-password"><button class="btn block" onclick="doRecovery(this)">Guardar contraseña</button></div></div>`}
 async function doRecovery(btn){const p=$('nPass').value;if(p.length<8)return toast('Mínimo 8 caracteres','bad');
   await busy(btn,async()=>{try{await api('/auth/v1/user',{method:'PUT',body:{password:p}});toast('Contraseña cambiada','good');await start()}catch(e){toast('El enlace venció. Pedí uno nuevo. ('+e.message+')','bad')}})}
-async function logout(){await unlinkPush();saveSession(null);S.pushOn=null;S.me=null;S.loaded=false;go('login')}
+async function logout(){await unlinkPush();store.set('mat1212_out',true);saveSession(null);S.pushOn=null;S.me=null;S.loaded=false;go('login')}
 
 /* ===================== INICIO ===================== */
 function vInicio(){
@@ -341,6 +353,7 @@ function vInicio(){
   return `<h2>Hola, ${esc(S.me.first_name||'')} 👋</h2>
 ${S.v11Missing&&isSup()?`<div class="err" style="margin-bottom:12px">Falta instalar el SQL de la V11 en Supabase (compañeros, emergencias, pedidos y avisos).</div>`:''}
 ${pushBanner()}
+${workBanner()}
 ${plCard()}
 ${(()=>{const u=unreadNotices();return u.length?u.slice(0,3).map(noticeCard).join('')+(u.length>3?`<p class="small"><a href="#" onclick="go('avisos');return false">Ver los ${u.length} avisos nuevos</a></p>`:''):''})()}
 <div class="stats">
@@ -375,23 +388,33 @@ function vTareas(){
   return `<h2>Tareas</h2>
 <div class="seg"><button class="${S.taskFilter==='mias'?'on':''}" onclick="S.taskFilter='mias';render()">Mis tareas</button><button class="${S.taskFilter==='todas'?'on':''}" onclick="S.taskFilter='todas';render()">Todo el equipo</button></div>
 <div class="seg"><button class="${S.taskStatus==='activas'?'on':''}" onclick="S.taskStatus='activas';render()">Pendientes y en proceso</button><button class="${S.taskStatus==='hechas'?'on':''}" onclick="S.taskStatus='hechas';render()">Terminadas</button></div>
-<div class="row" style="margin:0 0 12px">${isBoss()?`<button class="btn sec" onclick="go('asignar')">＋ Asignar tarea</button>`:''}<button class="btn em" onclick="go('emergencia')">🚨 Cargar emergencia</button></div>
+<div class="row" style="margin:0 0 12px">${isBoss()?`<button class="btn sec" onclick="go('asignar')">＋ Nueva tarea</button>`:''}<button class="btn em" onclick="go('emergencia')">🚨 Cargar emergencia</button></div>
+${isBoss()?backlogBox():''}
 ${list.slice(0,150).map(taskCard).join('')||'<div class="card muted">No hay tareas en esta lista.</div>'}`;
 }
+function backlogBox(){const bl=S.backlog||[];if(S.blMissing)return '';const ops=S.profiles.filter(p=>p.approved&&p.first_name);
+  return `<details class="card" ${bl.length?'open':''} style="border:2px solid #1d4ed8"><summary><b>🗂 Tareas por asignar (${bl.length})</b></summary><p class="muted small">La lista de trabajos pendientes. Cuando tengas a quién, elegí el operario y tocá Asignar: le llega el aviso y pasa a sus tareas.</p>
+${bl.map(b=>`<div class="list-item"><div class="title">${esc(b.description)}</div><div class="muted small">${esc(b.machine_label||'Sin equipo')}${b.priority!=='normal'?' · '+esc(PRIO[b.priority]?.[0]||b.priority):''}${b.due_date?' · límite '+fmtD(b.due_date):''} · cargó ${esc(nameOf(b.created_by))}</div>
+<div class="row" style="margin-top:6px"><select id="bl_${b.id}"><option value="">Asignar a…</option>${ops.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="assignBacklog(this,'${b.id}')">Asignar</button><button class="btn ghost sm" style="flex:0 0 auto" onclick="delBacklog(this,'${b.id}')" aria-label="Borrar">🗑</button></div></div>`).join('')||'<p class="muted small">Vacía. Agregá trabajos con «＋ Nueva tarea» → «Guardar en la lista».</p>'}</details>`}
+async function assignBacklog(btn,id){const b=(S.backlog||[]).find(x=>x.id===id),who=$('bl_'+id)?.value;if(!b)return;if(!who)return toast('Elegí a quién asignarla','bad');
+  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:b.machine_label||'',description:b.description,priority:b.priority,due_date:b.due_date||null,status:'pendiente'}});
+    await api('/rest/v1/task_backlog?id=eq.'+id,{method:'DELETE'});toast('Tarea asignada a '+nameOf(who),'good');await refresh();render()}catch(e){toast(e.message,'bad')}})}
+async function delBacklog(btn,id){if(!confirm('¿Sacar esta tarea de la lista?'))return;
+  await busy(btn,async()=>{try{await api('/rest/v1/task_backlog?id=eq.'+id,{method:'DELETE'});S.backlog=(S.backlog||[]).filter(x=>x.id!==id);render()}catch(e){toast(e.message,'bad')}})}
 function taskCard(t){
   const own=t.assigned_to===myId(),helper=isHelper(t),paused=!!t.paused_at,overdue=t.due_date&&t.status!=='terminado'&&t.due_date<today();
   const canHelp=own||isBoss(),hs=helpersOf(t.id);
   let btns='';
-  if(own){if(t.status==='pendiente')btns=`<button class="btn sm" onclick="taskAct(this,'${t.id}','iniciar')">▶ Iniciar</button>`;
-    else if(t.status==='en_proceso')btns=paused?`<button class="btn sm" onclick="taskAct(this,'${t.id}','reanudar')">▶ Reanudar</button>`:`<button class="btn ghost sm" onclick="taskAct(this,'${t.id}','pausar')">⏸ Pausar</button><button class="btn ok sm" onclick="taskAct(this,'${t.id}','finalizar')">✓ Finalizar</button>`;
-    if(t.status!=='pendiente')btns+=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`}
+  if(own){if(t.status==='pendiente')btns=`<button class="btn block" style="min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='task:${t.id}';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button><button class="btn ghost sm" onclick="startTask(this,'${t.id}')">▶ Empezar sin QR</button>`;
+    else if(t.status==='en_proceso')btns=(paused?`<button class="btn sm" onclick="taskAct(this,'${t.id}','reanudar')">▶ Reanudar</button>`:`<button class="btn ghost sm" onclick="taskAct(this,'${t.id}','pausar')">⏸ Pausar</button>`)+`<button class="btn sm" style="background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 Guardar y finalizar tarea</button>`;
+    else btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`}
   else if(helper&&t.status!=='pendiente')btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`;
   if(isSup()&&t.status!=='terminado')btns+=`<button class="btn del sm" onclick="delTask(this,'${t.id}')">🗑 Borrar</button>`;
   const free=S.profiles.filter(p=>p.approved&&p.first_name&&p.id!==t.assigned_to&&!hs.includes(p.id));
   const helpBox=canHelp&&!S.v11Missing&&free.length?`<details style="margin-top:8px"><summary>👥 Sumar compañero que ayudó</summary><div class="row" style="margin-top:8px"><select id="hp_${t.id}"><option value="">Elegí compañero…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="addHelper(this,'${t.id}')">Sumar</button></div></details>`:'';
   return `<div class="card ${t.priority==='urgente'?'urgent':t.priority==='alta'?'alta':'accent'}">
-<div class="line"><div>${t.is_emergency?'<span class="badge b-em">🚨 EMERGENCIA</span> ':''}<div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')} ${critBadge((t.machine_label||'').split(' · ')[0],true)}</div></div><div style="text-align:right">${badge(STATUS,t.status)}<br>${t.priority!=='normal'?badge(PRIO,t.priority):''}</div></div>
-<div class="muted small" style="margin-top:6px">👤 ${esc(nameOf(t.assigned_to))}${t.is_emergency?' · cargada por el operario':' · asignó '+esc(nameOf(t.assigned_by))}${t.due_date?` · <span style="${overdue?'color:#b42318;font-weight:700':''}">límite ${fmtD(t.due_date)}${overdue?' (vencida)':''}</span>`:''}</div>
+<div class="line"><div>${t.is_emergency?'<span class="badge b-em">🚨 EMERGENCIA</span> ':''}${t.via_qr?'<span class="badge" style="background:#fff3cd;color:#7a5d00">📷 Por QR</span> ':''}<div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')} ${critBadge((t.machine_label||'').split(' · ')[0],true)}</div></div><div style="text-align:right">${badge(STATUS,t.status)}<br>${t.priority!=='normal'?badge(PRIO,t.priority):''}</div></div>
+<div class="muted small" style="margin-top:6px">👤 ${esc(nameOf(t.assigned_to))}${t.is_emergency?' · cargada por el operario':t.via_qr?' · iniciado con QR':' · asignó '+esc(nameOf(t.assigned_by))}${t.due_date?` · <span style="${overdue?'color:#b42318;font-weight:700':''}">límite ${fmtD(t.due_date)}${overdue?' (vencida)':''}</span>`:''}</div>
 ${t.started_at?`<div class="muted small">⏱ ${hhmm(taskSeconds(t))} efectivos${paused?' · <b>en pausa</b>':''}${t.finished_at?' · terminó '+fmtDT(t.finished_at):''}</div>`:''}
 ${hs.length?`<div class="helpers">👥 Con: ${hs.map(u=>`${esc(nameOf(u))}${canHelp?`<button class="x" onclick="removeHelper(this,'${t.id}','${u}')" aria-label="Quitar">×</button>`:''}`).join(', ')}${helper?' <b>(vos ayudás en esta)</b>':''}</div>`:''}
 ${btns?`<div class="actions">${btns}</div>`:''}${helpBox}</div>`}
@@ -493,14 +516,41 @@ async function setPartMachines(partId,codes){await rpc('set_spare_part_machines'
 function editPartMach(id){delete PK.e;S.editPart=S.editPart===id?'':id;render()}
 async function savePartMach(btn,id){const codes=pkCodes('e');if(!codes.length)return toast('Tildá al menos una máquina o «Uso general»','bad');
   await busy(btn,async()=>{try{await setPartMachines(id,codes);S.editPart='';delete PK.e;toast('Máquinas del repuesto guardadas','good');render()}catch(e){toast(v124Msg(e),'bad')}})}
+const activeWork=()=>S.tasks.filter(t=>t.assigned_to===myId()&&t.status==='en_proceso'&&!t.finished_at);
+const startBtn=()=>`<button class="btn block" style="min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='registrar';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button><p class="muted small" style="text-align:center;margin:4px 0 12px">Si el QR no se lee, en la pantalla de la cámara podés escribir el código de la máquina.</p>`;
+function workBanner(){if(S.view==='registrar')return '';const aw=activeWork();
+  return aw.length?aw.map(t=>`<div class="card" style="border:3px solid #f0c419;background:#fffbea"><div class="title">⏱ Trabajando en ${esc(t.machine_label||'—')}</div><div class="muted small">${t.via_qr?'Iniciado con QR':esc(t.description.slice(0,70))} · desde ${fmtDT(t.started_at)} · <b>${hhmm(taskSeconds(t))}</b>${t.paused_at?' · en pausa':''}</div>
+<button class="btn block" style="margin-top:10px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 GUARDAR Y FINALIZAR TAREA</button></div>`).join(''):startBtn()}
+function openWork(id){if(D.taskId!==id)startDraftFromTask(id);else go('registrar');D.status='terminado';saveDraft();render()}
+async function startQrWork(m){const label=machineLabel(m);
+  try{const id=await rpc('start_qr_work',{p_machine_label:label});await refresh();
+    const t=S.tasks.find(x=>x.id===id);D={...(D.taskId===id?D:emptyDraft()),taskId:id,machine:label,other:'',status:'terminado'};saveDraft();
+    toast(`▶ Trabajo iniciado en ${m.id}. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.`,'good');go('registrar')}
+  catch(e){if(/start_qr_work|schema cache/i.test(e.message)){D.machine=label;D.other='';saveDraft();toast('Falta correr el SQL de la V12.12: se completó solo la máquina.','bad');return go('registrar')}toast(e.message,'bad');go('registrar')}}
+async function startTask(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
+  if(btn&&!confirm(`¿Empezar «${t.description.slice(0,60)}» sin escanear el QR?`))return;
+  const run=async()=>{try{if(t.status==='pendiente'){const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}
+      startDraftFromTask(id);D.status='terminado';saveDraft();toast('▶ Empezaste la tarea. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.','good');render()}
+    catch(e){toast(e.message,'bad');go('tareas')}};
+  btn?await busy(btn,run):await run()}
+async function finishWork(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
+  if(!confirm(`¿Finalizar el trabajo en ${t.machine_label||'la máquina'}?\n\nLlevás ${hhmm(taskSeconds(t))}. Después completás qué hiciste, repuestos y fotos.`))return;
+  await busy(btn,async()=>{try{if(t.paused_at)await rpc('maintenance_task_action',{p_task_id:id,p_action:'reanudar'});
+    const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'finalizar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt;
+    toast(`⏹ Trabajo finalizado: ${hhmm(taskSeconds(nt||t))}. Completá el registro.`,'good');
+    if(D.taskId===id){D.status='terminado';saveDraft();go('registrar')}else startDraftFromTask(id)}
+  catch(e){toast(e.message,'bad')}})}
 function vRegistrar(){
   const myTasks=S.tasks.filter(t=>isMine(t)&&(t.status!=='terminado'||t.id===D.taskId)).slice(0,40);
+  const lt=S.tasks.find(t=>t.id===D.taskId);
   return `<h2>Registrar trabajo</h2>
-<button class="btn block" style="margin-bottom:12px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='registrar';go('escanear')">📷 Escanear QR de la máquina</button>
+${workBanner()}
+<button class="btn block" style="margin-bottom:12px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='registrar';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button>
+${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vinculado a: <b>${esc(lt.via_qr?'Trabajo iniciado con QR':lt.description.slice(0,60))}</b>${lt.started_at?` · ⏱ ${hhmm(taskSeconds(lt))}${lt.status==='terminado'?' (finalizado)':' (en curso: se finaliza al guardar)'}`:''}</div>`:''}
 <div class="card">
-<label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
+<label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;if(!D.taskId){const t=S.tasks.find(t=>isMine(t)&&t.status!=='terminado'&&t.machine_label===this.value);if(t){D.taskId=t.id;saveDraft();return render()}}saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
 <div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Portón depósito, baño planta alta…"></div>
-${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc(t.description.slice(0,60))}</option>`).join('')}</select>`:''}
+${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc((t.via_qr?'📷 Trabajo con QR':t.description.slice(0,50))+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
 <label>Trabajo realizado / falla encontrada</label><textarea id="dDesc" oninput="D.desc=this.value;saveDraft()" placeholder="Qué falla tenía y qué se hizo">${esc(D.desc)}</textarea>
 <label>Estado</label><div class="seg" style="margin:0">${['terminado','en_proceso','pendiente'].map(s=>`<button class="${D.status===s?'on':''}" onclick="D.status='${s}';saveDraft();render()">${STATUS[s][0]}</button>`).join('')}</div>
 <label>Repuestos usados <span class="muted small" style="font-weight:400">(se descuentan del inventario)</span></label>
@@ -510,7 +560,7 @@ ${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><
 <div class="thumbs">${D.photos.map((u,i)=>`<div><img src="${esc(u)}" alt="Foto ${i+1}"><button onclick="D.photos.splice(${i},1);saveDraft();render()" aria-label="Quitar foto">×</button></div>`).join('')}</div>
 ${D.photos.length<MAX_PHOTOS?`<label class="btn ghost sm" style="margin-top:8px;display:inline-flex;font-weight:700" id="phBtn">📷 Sacar o elegir foto<input type="file" accept="image/*" multiple class="hidden" onchange="addPhotos(this)"></label>`:''}
 <label>Aviso para el siguiente turno (opcional)</label><textarea id="dNext" style="min-height:64px" oninput="D.next=this.value;saveDraft()" placeholder="Qué quedó pendiente, qué hay que vigilar…">${esc(D.next)}</textarea>
-<button class="btn block" onclick="saveWork(this)">💾 Guardar trabajo</button>
+${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId()&&D.status==='terminado';return fin?`<button class="btn block" style="min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="saveWork(this)">💾 GUARDAR Y FINALIZAR TAREA</button><p class="muted small" style="text-align:center;margin:4px 0 0">Al guardar queda registrada la hora de fin (⏱ ${hhmm(taskSeconds(lt))} hasta ahora).</p>`:`<button class="btn block" onclick="saveWork(this)">💾 Guardar trabajo</button>`})()}
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo escrito?')){D=emptyDraft();saveDraft();render()}">Limpiar formulario</button></div>
 <div class="card"><h3>Cerrar turno</h3><p class="muted small">Registra el fin de tu turno con el aviso de arriba para el turno entrante. Si hay un trabajo cargado sin guardar, primero guardalo.</p><button class="btn sec block" onclick="closeShift(this)">🔚 Cerrar mi turno</button></div>`;
 }
@@ -550,8 +600,11 @@ async function saveWork(btn){
       try{await rpc('register_spare_part_movement',{p_part_id:p.id,p_movement_type:'retiro',p_quantity:qIn(it,p.qty),p_machine_code:m?.id||null,p_machine_name:m?.name||label,p_work_task_id:D.taskId||null,p_unit_cost:null,p_notes:'Trabajo: '+desc.slice(0,120),p_original_movement_id:null})}
       catch(e){fails.push((it?.part_name||'repuesto')+': '+e.message)}}
     D=emptyDraft();saveDraft();
+    const lt=S.tasks.find(t=>t.id===body.work_task_id);let tmsg='';
+    if(lt){try{if(lt.via_qr)await rpc('set_qr_task_description',{p_task_id:lt.id,p_description:desc});
+      if(D.status==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'reanudar'});const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}}catch(e){}}
     if(fails.length)alert('El trabajo se guardó, pero NO se descontaron estos repuestos:\n\n'+fails.join('\n')+'\n\nRegistralos desde Repuestos o avisá al jefe.');
-    else toast(parts.length?'Trabajo guardado y repuestos descontados':'Trabajo guardado','good');
+    else toast((parts.length?'Trabajo guardado y repuestos descontados':'Trabajo guardado')+tmsg,'good');
     await refresh();go('inicio');
   });
 }
@@ -568,6 +621,20 @@ function myOpenWithdrawals(){
   const returned={};S.moves.filter(m=>m.movement_type==='devolucion'&&m.original_movement_id).forEach(m=>returned[m.original_movement_id]=(returned[m.original_movement_id]||0)+m.quantity);
   return S.moves.filter(m=>m.movement_type==='retiro'&&m.performed_by===myId()).map(m=>({...m,left:m.quantity-(returned[m.id]||0)})).filter(m=>m.left>0);
 }
+/* V12.12: tocar un ítem del stock abre un menú (solo jefe y supervisor) */
+document.addEventListener('click',e=>{if(!isBoss())return;const el=e.target.closest('[data-part]');if(!el||e.target.closest('button,a,input,select,textarea,summary,label'))return;itemMenu(el.dataset.part)});
+function itemMenu(id){const it=S.inv.find(i=>String(i.id)===String(id));if(!it)return;closeMenu();
+  const d=document.createElement('div');d.id='itemMenu';d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;display:flex;align-items:flex-end;justify-content:center';
+  d.onclick=ev=>{if(ev.target===d)closeMenu()};
+  d.innerHTML=`<div class="card" style="width:100%;max-width:520px;margin:0;border-radius:18px 18px 0 0;padding-bottom:24px"><div class="title" style="font-size:18px">${esc(it.part_name)}</div><div class="muted small" style="margin-bottom:12px">${esc(it.part_code)} · ${esc(secInfo(partSec(it)).l)} · hay ${esc(fq(it,it.stock_quantity))}</div>
+${!partSec(it)&&!S.v124Missing?`<button class="btn sec block" onclick="closeMenu();S.repSec='';S.editPart='${esc(String(it.id))}';go('repuestos')">✏️ Editar máquinas / stock</button>`:''}
+<button class="btn block" style="margin-top:8px;background:#b42318" onclick="delSpare(this,'${esc(String(it.id))}')">🗑 Borrar del stock</button>
+<button class="btn ghost block" style="margin-top:8px" onclick="closeMenu()">Cancelar</button></div>`;document.body.append(d)}
+function closeMenu(){$('itemMenu')?.remove()}
+async function delSpare(btn,id){const it=S.inv.find(i=>String(i.id)===String(id));if(!it||!isBoss())return;
+  if(!confirm(`¿Borrar «${it.part_name}» del stock?\n\nHay ${fq(it,it.stock_quantity)}. Deja de aparecer en la app; los movimientos anteriores quedan en el historial.`))return;
+  await busy(btn,async()=>{try{await rpc('delete_spare_part',{p_part_id:it.id});S.inv=S.inv.filter(i=>String(i.id)!==String(id));S.editPart='';closeMenu();toast('Borrado del stock','good');render()}
+  catch(e){toast(/delete_spare_part|schema cache/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
 function repTabs(){const cur=S.repSec||'';return `<div class="seg" style="margin-bottom:12px">${STK.map(x=>`<button class="${cur===x.k?'on':''}" onclick="S.repSec='${x.k}';IN=emptyIn();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`}
 function vRepuestos(){
   const curSec=isBoss()?(S.repSec||''):mySec();
@@ -596,14 +663,14 @@ ${MV.type==='retiro'?`<label>Para qué equipo</label><select onchange="MV.machin
 <label>Observaciones</label><input value="${esc(MV.notes)}" oninput="MV.notes=this.value" placeholder="${MV.type==='entrada'?'Proveedor, remito, factura…':'Opcional'}">
 ${(MV.type!=='devolucion'||opens.length)?`<button class="btn block ${MV.type==='retiro'?'':'ok'}" onclick="saveMove(this)">${MV.type==='retiro'?'➖ Descontar del stock':'➕ Sumar al stock'}</button>`:''}
 <p class="muted small">Si usaste repuestos en un trabajo, es más cómodo cargarlos desde <b>Registrar</b>: se guardan junto con el trabajo.</p></div>
-<h2>Inventario</h2>
+<h2>Inventario</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un repuesto para editarlo o borrarlo del stock.</p>':''}
 <input placeholder="🔎 Buscar código, nombre o equipo" value="${esc(S.invQ)}" oninput="S.invQ=this.value;clearTimeout(window._iq);window._iq=setTimeout(()=>{const y=scrollY;render();scrollTo(0,y);const e=$('invSearch');e.focus();e.setSelectionRange(e.value.length,e.value.length)},350)" id="invSearch" style="margin-bottom:8px">
 <select onchange="S.invMach=this.value;render()" style="margin-bottom:8px"><option value="">🏭 Todas las máquinas</option>${MACHINES.map(m=>`<option value="${esc(m.id)}" ${S.invMach===m.id?'selected':''}>Sirve para ${esc(machineLabel(m))}</option>`).join('')}</select>
 <div class="seg"><button class="${!S.invLow?'on':''}" onclick="S.invLow=false;render()">Todos (${S.inv.filter(i=>!partSec(i)).length})</button><button class="${S.invLow?'on':''}" onclick="S.invLow=true;render()">Bajo mínimo (${S.inv.filter(i=>!partSec(i)&&Number(i.stock_quantity)<=Number(i.minimum_stock)).length})</button></div>
 ${S.v124Missing&&isBoss()?'<div class="err" style="margin-bottom:12px">Falta correr el SQL de la V12.4 en Supabase (máquinas de cada repuesto e historial de arreglos).</div>':''}
-<div class="card">${list.slice(0,300).map(i=>{const low=Number(i.stock_quantity)<=Number(i.minimum_stock),mt=partMachText(i,true),ed=S.editPart===String(i.id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div><div class="small" style="color:var(--blue)">${mt?(partIsGeneral(i)?'🔧 ':'🏭 ')+esc(mt):'<span class="muted">Sin máquina asignada</span>'}</div></div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div></div>${low?'<span class="badge b-urg">Reponer</span>':''}
+<div class="card">${list.slice(0,300).map(i=>{const low=Number(i.stock_quantity)<=Number(i.minimum_stock),mt=partMachText(i,true),ed=S.editPart===String(i.id);return `<div class="list-item" data-part="${esc(String(i.id))}"><div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div><div class="small" style="color:var(--blue)">${mt?(partIsGeneral(i)?'🔧 ':'🏭 ')+esc(mt):'<span class="muted">Sin máquina asignada</span>'}</div></div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div></div>${low?'<span class="badge b-urg">Reponer</span>':''}
 ${isBoss()&&!S.v124Missing?`<button class="btn ghost sm" style="margin-top:6px" onclick="editPartMach('${esc(String(i.id))}')">${ed?'✕ Cerrar':'✏️ Máquinas / stock'}</button>`:''}
-${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock pertenece?</label><div class="row"><div><select id="psec_${esc(String(i.id))}">${STK.map(x=>`<option value="${esc(x.k)}" ${partSec(i)===x.k?'selected':''}>${x.ic} ${esc(x.l)}</option>`).join('')}</select></div><div><button class="btn sec block sm" onclick="savePartSec(this,'${esc(String(i.id))}')">Guardar stock</button></div></div><label style="margin-top:8px">¿Para qué máquinas sirve ${esc(i.part_name)}?</label>${machPicker('e',partMachCodes(i))}<button class="btn block sm" style="margin-top:8px" onclick="savePartMach(this,'${esc(String(i.id))}')">Guardar máquinas</button></div>`:''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>
+${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock pertenece?</label><div class="row"><div><select id="psec_${esc(String(i.id))}">${STK.map(x=>`<option value="${esc(x.k)}" ${partSec(i)===x.k?'selected':''}>${x.ic} ${esc(x.l)}</option>`).join('')}</select></div><div><button class="btn sec block sm" onclick="savePartSec(this,'${esc(String(i.id))}')">Guardar stock</button></div></div><label style="margin-top:8px">¿Para qué máquinas sirve ${esc(i.part_name)}?</label>${machPicker('e',partMachCodes(i))}<button class="btn block sm" style="margin-top:8px" onclick="savePartMach(this,'${esc(String(i.id))}')">Guardar máquinas</button><button class="btn ghost block sm" style="margin-top:8px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar del stock</button></div>`:''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>!partSec(S.inv.find(x=>x.id===m.part_id))).slice(0,40).map(m=>`<div class="list-item"><div class="line"><div><div class="title">${esc(names[m.part_id]||'Repuesto')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.machine_code||m.machine_name?' · '+esc(m.machine_code||m.machine_name):''}</div>${m.notes?`<div class="muted small">${esc(m.notes)}</div>`:''}</div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${fq(S.inv.find(x=>x.id===m.part_id),m.quantity)} ${MOVE[m.movement_type]||''}</span></div></div>`).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`;
 }
 /* ===================== V12.10: REPUESTOS DE HERRERÍA Y EDILICIO (carga simple de stock) ===================== */
@@ -641,7 +708,7 @@ ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.p
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
-<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2><div class="card">${mine.map(i=>`<div class="list-item"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div>`).join('')||'<p class="muted">Todavía no hay nada cargado.</p>'}</div>
+<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<div class="card">${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div></div>`).join('')||'<p class="muted">Todavía no hay nada cargado.</p>'}</div>
 <p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="go('planilla');return false">planilla</a>.`}</p>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir materiales</div><div class="muted small">Le avisa al supervisor</div></div><span class="muted">›</span></div></div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>ids.has(m.part_id)).slice(0,30).map(m=>{const it=S.inv.find(x=>x.id===m.part_id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(it?.part_name||'')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.notes?' · '+esc(m.notes):''}</div></div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${esc(fq(it,m.quantity))}</span></div></div>`}).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`}
@@ -732,13 +799,13 @@ ${isBoss()?secSeg('stk2','todos'):''}
 <div class="line" style="margin-bottom:10px"><div class="muted small">${list.length} repuesto${list.length===1?'':'s'} · ${list.filter(low).length} bajo mínimo</div><button class="btn sec sm" onclick="invDownload(this)">⬇️ Excel</button></div>`;
   const qtyBox=i=>`<div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low(i)?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div>`;
   const partHead=i=>`<div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div></div>${qtyBox(i)}</div>`;
-  if(!byM)return head+`<div class="card">${list.map(i=>{const ms=invMachNames(i);return `<div class="list-item">${partHead(i)}
+  if(!byM)return head+`<div class="card">${list.map(i=>{const ms=invMachNames(i);return `<div class="list-item" data-part="${esc(String(i.id))}">${partHead(i)}
 <div class="small" style="margin-top:4px;color:var(--blue)">${ms.length?ms.map(t=>(t.startsWith('🔧')?'':'🏭 ')+esc(t)).join('<br>'):'<span class="muted">Sin máquina asignada</span>'}</div>${low(i)?'<span class="badge b-urg" style="margin-top:4px">Reponer</span>':''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>`;
   const groups=[];
   MACHINES.forEach(m=>{const ps=list.filter(i=>partFits(i,m.id));if(ps.length)groups.push(['🏭 '+machineLabel(m),ps])});
   const gen=list.filter(partIsGeneral);if(gen.length)groups.push(['🔧 Uso general (cualquier máquina)',gen]);
   const none=list.filter(i=>!partMachCodes(i).length);if(none.length)groups.push(['Sin máquina asignada',none]);
-  return head+(groups.map(([t,ps])=>`<details class="card" ${q?'open':''}><summary><b>${esc(t)}</b> <span class="muted small">· ${ps.length} repuesto${ps.length===1?'':'s'}${ps.some(low)?` · <span style="color:#b42318">${ps.filter(low).length} bajo mínimo</span>`:''}</span></summary>${ps.map(i=>`<div class="list-item">${partHead(i)}</div>`).join('')}</details>`).join('')||'<div class="card muted">No hay repuestos para mostrar.</div>');
+  return head+(groups.map(([t,ps])=>`<details class="card" ${q?'open':''}><summary><b>${esc(t)}</b> <span class="muted small">· ${ps.length} repuesto${ps.length===1?'':'s'}${ps.some(low)?` · <span style="color:#b42318">${ps.filter(low).length} bajo mínimo</span>`:''}</span></summary>${ps.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}">${partHead(i)}</div>`).join('')}</details>`).join('')||'<div class="card muted">No hay repuestos para mostrar.</div>');
 }
 function invSheet(){const list=[...S.inv].sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
   return {name:'Inventario',title:'Inventario de repuestos',sub:`${list.length} repuestos · generado ${fmtDT(new Date())} por ${nameOf(myId())}`,
@@ -870,35 +937,43 @@ function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Pl
 async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
   const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
 /* ===================== PEDIDOS DE REPUESTOS E INSUMOS ===================== */
-let PQ={kind:'repuesto',part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:''};
+let PQ={kind:'repuesto',part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:'',photos:[]};
 function vPedidos(){
   const isOpen=r=>['pendiente','pedido'].includes(r.status);let list=S.reqs;if(S.reqF==='mios')list=list.filter(r=>r.requested_by===myId()&&isOpen(r));else if(S.reqF==='hist')list=list.filter(r=>!isOpen(r));else list=list.filter(isOpen);
-  return `<button class="btn ghost sm" onclick="go('repuestos')">← Repuestos</button><h2>📦 Pedido de repuestos e insumos</h2>
+  return `<button class="btn ghost sm" onclick="go('repuestos')">← Repuestos</button><h2>📦 Pedidos de repuestos, insumos y service</h2>
 ${S.v11Missing?'<div class="err" style="margin-bottom:12px">Falta instalar el SQL de la V11 en Supabase.</div>':''}
 <div class="card"><h3>Nuevo pedido</h3>
-<div class="seg" style="margin-bottom:4px"><button class="${PQ.kind==='repuesto'?'on':''}" onclick="PQ.kind='repuesto';render()">🔩 Repuesto</button><button class="${PQ.kind==='insumo'?'on':''}" onclick="PQ.kind='insumo';PQ.part='';render()">🧴 Insumo</button></div>
+<div class="seg" style="margin-bottom:4px"><button class="${PQ.kind==='repuesto'?'on':''}" onclick="PQ.kind='repuesto';render()">🔩 Repuesto</button><button class="${PQ.kind==='insumo'?'on':''}" onclick="PQ.kind='insumo';PQ.part='';render()">🧴 Insumo</button>${isBoss()?`<button class="${PQ.kind==='service'?'on':''}" onclick="PQ.kind='service';PQ.part='';render()">🛠 Service externo</button>`:''}</div>
 ${PQ.kind==='repuesto'?`<label>Del inventario <span class="muted small" style="font-weight:400">(si está cargado)</span></label><select onchange="PQ.part=this.value;render()"><option value="">No está en la lista / es otro</option>${S.inv.map(i=>`<option value="${i.id}" ${PQ.part===i.id?'selected':''}>${esc(i.part_code+' · '+i.part_name)} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}</select>`:''}
-${PQ.part?'':`<label>${PQ.kind==='insumo'?'Qué insumo hace falta':'Qué repuesto hace falta'}</label><input value="${esc(PQ.item)}" oninput="PQ.item=this.value" placeholder="${PQ.kind==='insumo'?'Ej: Grasa grado alimenticio, electrodos 2,5 mm, WD-40…':'Ej: Rodamiento 6205 2RS, correa A-42…'}">`}
-<div class="row"><div><label>Cantidad</label><input type="number" min="0" step="any" inputmode="decimal" value="${esc(PQ.qty)}" oninput="PQ.qty=this.value"></div><div><label>Unidad</label><input value="${esc(PQ.unit)}" oninput="PQ.unit=this.value" placeholder="u., kg, litros, m…"></div></div>
+${PQ.part?'':`<label>${PQ.kind==='service'?'Qué service o trabajo externo hace falta':PQ.kind==='insumo'?'Qué insumo hace falta':'Qué repuesto hace falta'}</label><input value="${esc(PQ.item)}" oninput="PQ.item=this.value" placeholder="${PQ.kind==='service'?'Ej: Service del compresor, rebobinado de motor, calibración de balanza…':PQ.kind==='insumo'?'Ej: Grasa grado alimenticio, electrodos 2,5 mm, WD-40…':'Ej: Rodamiento 6205 2RS, correa A-42…'}">`}
+${PQ.kind==='service'?'':`<div class="row"><div><label>Cantidad</label><input type="number" min="0" step="any" inputmode="decimal" value="${esc(PQ.qty)}" oninput="PQ.qty=this.value"></div><div><label>Unidad</label><input value="${esc(PQ.unit)}" oninput="PQ.unit=this.value" placeholder="u., kg, litros, m…"></div></div>`}
 <label>Para qué equipo (opcional)</label><select onchange="PQ.machine=this.value">${machineOptions(PQ.machine,false).replace('Elegí equipo…','General / sin equipo')}</select>
 <label>Urgencia</label><div class="seg" style="margin:0"><button class="${PQ.urg==='normal'?'on':''}" onclick="PQ.urg='normal';render()">Normal</button><button class="${PQ.urg==='urgente'?'on':''}" onclick="PQ.urg='urgente';render()">🔴 Urgente (equipo parado)</button></div>
-<label>Observaciones</label><input value="${esc(PQ.notes)}" oninput="PQ.notes=this.value" placeholder="Marca, medida, proveedor sugerido…">
-<button class="btn block" onclick="saveRequest(this)">📦 Enviar pedido al supervisor</button></div>
+<label>${PQ.kind==='service'?'Empresa / técnico y detalles':'Observaciones'}</label><input value="${esc(PQ.notes)}" oninput="PQ.notes=this.value" placeholder="${PQ.kind==='service'?'Empresa sugerida, teléfono, qué falla tiene…':'Marca, medida, proveedor sugerido…'}">
+<label>📷 Fotos <span class="muted small" style="font-weight:400">(opcional, hasta ${MAX_PHOTOS}: la pieza, la placa, la falla…)</span></label>
+<div class="thumbs">${PQ.photos.map((u,i)=>`<div><img src="${esc(u)}" alt="Foto ${i+1}"><button onclick="PQ.photos.splice(${i},1);render()" aria-label="Quitar foto">×</button></div>`).join('')}</div>
+${PQ.photos.length<MAX_PHOTOS?`<label class="btn ghost sm" style="margin-top:8px;display:inline-flex;font-weight:700" id="pqPhBtn">📷 Sacar o elegir foto<input type="file" accept="image/*" multiple class="hidden" onchange="addReqPhotos(this)"></label>`:''}
+<button class="btn block" style="margin-top:12px" onclick="saveRequest(this)">${PQ.kind==='service'?'🛠 Enviar pedido de service':'📦 Enviar pedido al supervisor'}</button></div>
 <div class="seg"><button class="${S.reqF==='abiertos'?'on':''}" onclick="S.reqF='abiertos';render()">Pendientes</button><button class="${S.reqF==='mios'?'on':''}" onclick="S.reqF='mios';render()">Mis pedidos</button><button class="${S.reqF==='hist'?'on':''}" onclick="S.reqF='hist';render()">📜 Historial</button></div>
 ${S.reqF==='hist'?'<p class="muted small" style="margin-top:-4px">Pedidos que ya llegaron (o que no se van a pedir).</p>':''}
 ${list.map(reqCard).join('')||'<div class="card muted">No hay pedidos en esta lista.</div>'}`}
+async function addReqPhotos(input){const files=[...input.files].slice(0,MAX_PHOTOS-PQ.photos.length);input.value='';if(!files.length)return;
+  const b=$('pqPhBtn');if(b)b.innerHTML='<span class="spin" style="border-color:#bbb;border-top-color:#333"></span> Subiendo foto…';
+  let ok=0;for(const f of files){try{PQ.photos.push(await uploadPhoto(await shrinkPhoto(f)));ok++}catch(e){toast('Foto no subida: '+e.message,'bad')}}
+  if(ok)toast(ok===1?'Foto agregada':ok+' fotos agregadas','good');if(S.view==='pedidos')render()}
 function reqCard(r){const q=String(Number(r.quantity)).replace('.',',')+(r.unit?' '+r.unit:'');
   const act=(st,l,cls)=>`<button class="btn ${cls} sm" onclick="setRequest(this,'${r.id}','${st}')">${l}</button>`;
   return `<div class="card ${r.urgency==='urgente'&&['pendiente','pedido'].includes(r.status)?'urgent':'alta'}">
-<div class="line"><div><div class="title">${esc(q)} × ${esc(r.item)}</div><div class="muted small">${r.kind==='insumo'?'🧴 Insumo':'🔩 Repuesto'}${r.machine_label?' · '+esc(r.machine_label):''}</div></div><div style="text-align:right">${badge(REQST,r.status)}${r.urgency==='urgente'?'<br><span class="badge b-urg">Urgente</span>':''}</div></div>
+<div class="line"><div><div class="title">${r.kind==='service'?'':esc(q)+' × '}${esc(r.item)}</div><div class="muted small">${r.kind==='service'?'🛠 Service externo':r.kind==='insumo'?'🧴 Insumo':'🔩 Repuesto'}${r.machine_label?' · '+esc(r.machine_label):''}</div></div><div style="text-align:right">${badge(REQST,r.status)}${r.urgency==='urgente'?'<br><span class="badge b-urg">Urgente</span>':''}</div></div>
 <div class="muted small" style="margin-top:6px">Pidió ${esc(nameOf(r.requested_by))} · ${fmtDT(r.created_at)}${r.handled_by?' · '+esc(REQST[r.status]?.[0]||'')+' por '+esc(nameOf(r.handled_by))+' '+fmtDT(r.handled_at):''}</div>
-${r.notes?`<div class="muted small">📝 ${esc(r.notes)}</div>`:''}${r.answer?`<div class="note">💬 ${esc(r.answer)}</div>`:''}
+${r.notes?`<div class="muted small">📝 ${esc(r.notes)}</div>`:''}${(r.photo_urls||[]).length?`<div class="thumbs" style="margin-top:6px">${r.photo_urls.map((u,i)=>`<div><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i+1}"></a></div>`).join('')}</div>`:''}${r.answer?`<div class="note">💬 ${esc(r.answer)}</div>`:''}
 ${isBoss()?`<div class="actions">${r.status==='pendiente'?act('pedido','🛒 Ya lo pedí','sec')+act('rechazado','✕ No se pide','ghost'):''}${r.status==='pedido'?act('recibido','✓ Llegó','ok')+act('pendiente','↩ Volver a pendiente','ghost'):''}${['recibido','rechazado'].includes(r.status)?act('pendiente','↩ Reabrir','ghost'):''}</div>`:''}</div>`}
 async function saveRequest(btn){const it=S.inv.find(i=>i.id===PQ.part),qty=Number(String(PQ.qty).replace(',','.'));
-  if(!it&&!PQ.item.trim())return toast('Escribí qué hace falta','bad');if(!(qty>0))return toast('Cantidad inválida','bad');
-  await busy(btn,async()=>{try{await rpc('create_part_request',{p_kind:PQ.kind,p_part_id:it?.id||null,p_item:it?it.part_code+' · '+it.part_name:PQ.item.trim(),p_quantity:qty,p_unit:PQ.unit.trim()||null,p_machine_label:PQ.machine||null,p_urgency:PQ.urg,p_notes:PQ.notes.trim()||null});
-    PQ={kind:PQ.kind,part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:''};toast('Pedido enviado. Se avisó al supervisor.','good');await refresh();S.reqF='mios';render()}
-  catch(e){toast(/create_part_request|schema cache/i.test(e.message)?'Falta instalar el SQL de la V11 en Supabase.':e.message,'bad')}})}
+  const svc=PQ.kind==='service';
+  if(!it&&!PQ.item.trim())return toast(svc?'Escribí qué service hace falta':'Escribí qué hace falta','bad');if(!svc&&!(qty>0))return toast('Cantidad inválida','bad');
+  await busy(btn,async()=>{try{await rpc('create_part_request_v2',{p_kind:PQ.kind,p_part_id:it?.id||null,p_item:it?it.part_code+' · '+it.part_name:PQ.item.trim(),p_quantity:svc?1:qty,p_unit:svc?null:(PQ.unit.trim()||null),p_machine_label:PQ.machine||null,p_urgency:PQ.urg,p_notes:PQ.notes.trim()||null,p_photo_urls:PQ.photos});
+    PQ={kind:PQ.kind,part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:'',photos:[]};toast(svc?'Pedido de service enviado. Se avisó al supervisor.':'Pedido enviado. Se avisó al supervisor.','good');await refresh();S.reqF='mios';render()}
+  catch(e){toast(/create_part_request_v2|schema cache/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
 async function setRequest(btn,id,st){const r=S.reqs.find(x=>x.id===id);let ans=null;
   if(st==='rechazado'){ans=prompt('¿Por qué no se pide? (opcional, le llega al operario)','');if(ans===null)return}
   if(st==='pedido'){ans=prompt('¿Algún dato para el operario? (proveedor, fecha estimada… opcional)','');if(ans===null)return}
@@ -1088,18 +1163,25 @@ function vPerfil(){const p=S.me;return `<button class="btn ghost sm" onclick="go
 <p class="muted small">Correo: ${esc(session.user.email)}</p><button class="btn block" onclick="saveProfile(this)">Guardar perfil</button></div>${pushCard()}`}
 async function saveProfile(btn){await busy(btn,async()=>{try{await api('/rest/v1/profiles?id=eq.'+myId(),{method:'PATCH',body:{first_name:$('fFirst').value.trim(),last_name:$('fLast').value.trim(),specialty:$('fSpec').value,shift_start:$('fStart').value||null,shift_end:$('fEnd').value||null}});await refresh();toast('Perfil guardado','good')}catch(e){toast(e.message,'bad')}})}
 function vAsignar(){const ops=S.profiles.filter(p=>p.approved&&p.first_name);const pre=S.preMach||'';
-  return `<button class="btn ghost sm" onclick="go('tareas')">← Tareas</button><h2>Asignar tarea</h2><div class="card">
-<label>Operario</label><select id="aWho"><option value="">Elegí…</option>${ops.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))} · ${esc(p.specialty||'')}</option>`).join('')}</select>
+  return `<button class="btn ghost sm" onclick="go('tareas')">← Tareas</button><h2>Nueva tarea</h2><div class="card">
+<label>Operario <span class="muted small" style="font-weight:400">(si todavía no sabés quién, dejalo vacío y guardala en la lista)</span></label><select id="aWho"><option value="">— Sin asignar todavía —</option>${ops.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))} · ${esc(p.specialty||'')}</option>`).join('')}</select>
 <label>Equipo o instalación</label><select id="aMach" onchange="$('aOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(pre)}</select>
 <div id="aOtherBox" class="hidden"><label>¿Cuál?</label><input id="aOther"></div>
 <label>Qué hay que hacer</label><textarea id="aDesc"></textarea>
 <div class="row"><div><label>Prioridad</label><select id="aPrio"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></div><div><label>Fecha límite</label><input id="aDue" type="date"></div></div>
-<button class="btn block" onclick="assignTask(this)">Asignar tarea</button></div>`}
+<button class="btn block" onclick="assignTask(this)">Asignar tarea</button>
+${S.blMissing?'':`<button class="btn sec block" style="margin-top:8px" onclick="saveBacklog(this)">🗂 Guardar en la lista sin asignar</button>`}</div>`}
+async function saveBacklog(btn){const mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
+  if(!desc)return toast('Escribí qué hay que hacer','bad');
+  await busy(btn,async()=>{try{await api('/rest/v1/task_backlog',{method:'POST',prefer:'return=minimal',body:{machine_label:label||null,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null}});
+    toast('Guardada en la lista de tareas por asignar','good');S.preMach='';await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}
+  catch(e){toast(/task_backlog|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
 async function assignTask(btn){const who=$('aWho').value,mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
-  if(!who)return toast('Elegí el operario','bad');if(!desc)return toast('Escribí qué hay que hacer','bad');
+  if(!who)return toast('Elegí el operario, o tocá «Guardar en la lista sin asignar»','bad');if(!desc)return toast('Escribí qué hay que hacer','bad');
   await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:label,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,status:'pendiente'}});
     toast('Tarea asignada a '+nameOf(who),'good');S.preMach='';await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}catch(e){toast(e.message,'bad')}})}
-afterRender.usuarios=async()=>{if(S.pushDev||S.v11Missing)return;try{const r=await rpc('push_status');S.pushDev=Object.fromEntries(r.map(x=>[x.user_id,x.devices]));if(S.view==='usuarios')render()}catch{S.pushDev={}}};
+afterRender.usuarios=async()=>{if(isSup()&&!S.emails){S.emails={};try{const r=await rpc('user_emails');S.emails=Object.fromEntries(r.map(x=>[x.id,x.email]));if(S.view==='usuarios')render()}catch{}}
+  if(S.pushDev||S.v11Missing)return;try{const r=await rpc('push_status');S.pushDev=Object.fromEntries(r.map(x=>[x.user_id,x.devices]));if(S.view==='usuarios')render()}catch{S.pushDev={}}};
 function inviteText(link){return `Hola! Te paso la app de *Matenimiento Facilitas* 🔧
 ${link}
 
@@ -1124,6 +1206,7 @@ function vUsuarios(){const baja=S.profiles.filter(p=>!p.approved),act=S.profiles
   return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Usuarios</h2>
 <div class="card"><h3>Invitar empleado</h3><p class="muted small">Le llega por WhatsApp el enlace con el paso a paso para instalar la app, crear la cuenta y activar los avisos. Apenas crea la cuenta ya puede usar la app (no hace falta aprobarlo).</p><a class="btn ok block" style="text-decoration:none" href="${wa}" target="_blank" rel="noopener">Compartir por WhatsApp</a></div>
 <h3>Activos (${act.length})</h3><p class="muted small">🔔 = tiene los avisos activados en al menos un celular.</p>${act.map(p=>p.id===myId()?'':`<details class="card"><summary>${esc((p.first_name||'')+' '+(p.last_name||''))} · ${esc({supervisor:'Supervisor',jefe:'Jefe',operario:'Operario'}[p.role]||p.role)} ${S.pushDev?(S.pushDev[p.id]?'🔔':'<span class="muted small">🔕 sin avisos</span>'):''}</summary>
+<div class="muted small" style="margin:6px 0">✉️ ${S.emails?.[p.id]?`<a href="mailto:${esc(S.emails[p.id])}">${esc(S.emails[p.id])}</a>`:'<span class="muted">mail no disponible</span>'}</div>
 <div class="row"><div><label>Nombre</label><input id="u1${p.id}" value="${esc(p.first_name||'')}"></div><div><label>Apellido</label><input id="u2${p.id}" value="${esc(p.last_name||'')}"></div></div>
 <div class="row"><div><label>Especialidad</label><select id="u3${p.id}">${SPECIALTIES.map(s=>`<option ${p.specialty===s?'selected':''}>${s}</option>`).join('')}</select></div><div><label>Rol</label><select id="u4${p.id}"><option value="operario" ${p.role==='operario'?'selected':''}>Operario</option><option value="jefe" ${p.role==='jefe'?'selected':''}>Jefe</option>${p.role==='supervisor'?'<option value="supervisor" selected>Supervisor</option>':''}</select></div></div>
 <div class="row"><div><label>Entrada</label><input type="time" id="u5${p.id}" value="${esc((p.shift_start||'').slice(0,5))}"></div><div><label>Salida</label><input type="time" id="u6${p.id}" value="${esc((p.shift_end||'').slice(0,5))}"></div></div>
@@ -1349,14 +1432,25 @@ function machinePlanBox(m){if(S.v12Missing)return '';
 
 /* ---------- AVISOS AL EQUIPO ---------- */
 const noticeTo=n=>n.to_users?.length?n.to_users.map(nameOf).join(', '):'Todo el equipo';
-function unreadNotices(){const seen=store.get('mat12_seen_notice','');return (S.notices||[]).filter(n=>n.sent_by!==myId()&&n.created_at>seen)}
-function noticeCard(n){return `<div class="card accent"><div class="line"><div class="title">📣 ${esc(nameOf(n.sent_by))}</div><span class="muted small">${fmtDT(n.created_at)}</span></div><p style="margin:6px 0;white-space:pre-wrap">${esc(n.message)}</p><div class="muted small">Para: ${esc(noticeTo(n))}</div></div>`}
+function unreadNotices(){const seen=store.get('mat12_seen_notice','');const u=(S.notices||[]).filter(n=>n.sent_by!==myId()&&n.created_at>seen);const seenRoot=new Set();return u.filter(n=>{const r=n.reply_to||n.id;if(seenRoot.has(r))return false;seenRoot.add(r);return true})}
+const noticeRoot=n=>n.reply_to?(S.notices||[]).find(x=>x.id===n.reply_to):n;
+const noticeReplies=id=>(S.notices||[]).filter(x=>x.reply_to===id).sort((a,b)=>a.created_at<b.created_at?-1:1);
+function noticeCard(n){const root=noticeRoot(n)||n,rs=noticeReplies(root.id);
+  const canReply=root.sent_by!==myId()||rs.some(r=>r.sent_by!==myId());
+  return `<div class="card accent"><div class="line"><div class="title">📣 ${esc(nameOf(root.sent_by))}</div><span class="muted small">${fmtDT(root.created_at)}</span></div><p style="margin:6px 0;white-space:pre-wrap">${esc(root.message)}</p><div class="muted small">Para: ${esc(noticeTo(root))}</div>
+${rs.map(r=>`<div class="note" style="margin-top:8px"><b>💬 ${esc(nameOf(r.sent_by))}</b> <span class="muted small">${fmtDT(r.created_at)}</span><div style="white-space:pre-wrap">${esc(r.message)}</div></div>`).join('')}
+${canReply?`<details style="margin-top:8px"><summary>💬 Responder</summary><textarea id="rp_${root.id}" maxlength="1000" style="min-height:64px;margin-top:6px" placeholder="Escribí tu respuesta…"></textarea><button class="btn sm block" style="margin-top:6px" onclick="replyNotice(this,'${root.id}')">Enviar respuesta</button></details>`:''}</div>`}
+async function replyNotice(btn,id){const t=$('rp_'+id),msg=t?.value.trim();if(!msg)return toast('Escribí la respuesta','bad');
+  const rs=noticeReplies(id),root=(S.notices||[]).find(x=>x.id===id);const target=root?.sent_by===myId()?(rs.filter(r=>r.sent_by!==myId()).pop()||root):root;
+  await busy(btn,async()=>{try{await rpc('reply_team_notice',{p_notice_id:target.id,p_message:msg});toast('Respuesta enviada a '+nameOf(target.sent_by),'good');await loadV12();render()}
+  catch(e){toast(/reply_team_notice|schema cache/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
 function vAvisos(){
   const h=`${backMas}<h2>📣 Avisos</h2>${v12Warn()}`;if(S.v12Missing)return h;
   const form=isBoss()?`<div class="card"><h3>Mandar aviso</h3><label>Para</label><select id="nvTo"><option value="">👥 Todo el equipo</option>${team().filter(p=>p.id!==myId()).map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select>
 <label>Mensaje</label><textarea id="nvMsg" maxlength="1000" placeholder="Ej.: El sábado se para la línea de pan de molde de 6 a 14 para el preventivo de la divisora."></textarea>
 <button class="btn block" onclick="sendNotice(this)">📣 Mandar aviso</button><p class="muted small">Les llega como notificación al celular a los que tengan los avisos activados, y queda guardado acá.</p></div>`:'';
-  return h+form+`<h3>Últimos avisos</h3>${(S.notices||[]).map(noticeCard).join('')||'<div class="card muted">Todavía no hay avisos.</div>'}`;
+  const roots=[];(S.notices||[]).forEach(n=>{const r=noticeRoot(n);if(r&&!roots.includes(r))roots.push(r)});
+  return h+form+`<h3>Últimos avisos</h3>${roots.map(noticeCard).join('')||'<div class="card muted">Todavía no hay avisos.</div>'}`;
 }
 afterRender.avisos=()=>{const n=(S.notices||[])[0];if(n)store.set('mat12_seen_notice',n.created_at)};
 async function sendNotice(btn){const to=$('nvTo').value,msg=$('nvMsg').value.trim();if(!msg)return toast('Escribí el aviso','bad');
@@ -1399,10 +1493,14 @@ function stopScan(){cancelAnimationFrame(SCAN.raf);SCAN.raf=0;if(SCAN.stream){SC
 function codeFromQr(txt){const t=String(txt||'').trim();let c='';
   try{const u=new URL(t);c=u.searchParams.get('m')||''}catch{c=t}
   return c.toUpperCase().replace(/\s+/g,'')}
-function vEscanear(){const forReg=S.scanFor==='registrar';return `<button class="btn ghost sm" onclick="S.scanFor='';go('${forReg?'registrar':'inicio'}')">← Volver</button><h2>📷 Escanear máquina</h2>
+function vEscanear(){const forReg=S.scanFor==='registrar';const tk=String(S.scanFor||'').startsWith('task:')?S.tasks.find(t=>t.id===S.scanFor.slice(5)):null;
+  return `<button class="btn ghost sm" onclick="S.scanFor='';go('${tk?'tareas':forReg?'registrar':'inicio'}')">← Volver</button><h2>📷 ${tk?'Escaneá la máquina para empezar':'Escanear máquina'}</h2>
+${tk?`<div class="card accent" style="margin-bottom:8px"><div class="title">${esc(tk.description)}</div><div class="muted small">🏭 ${esc(tk.machine_label||'Sin equipo')}</div></div>`:''}
 <div class="card" style="padding:8px"><div class="scanbox"><video id="scVid" playsinline muted autoplay></video><div class="scanframe"></div></div><p class="muted small" id="scMsg" style="text-align:center;margin:8px 0 0">Abriendo la cámara…</p></div>
-<div class="info small">Apuntá a la etiqueta QR de la máquina, a unos 15–25 cm. ${forReg?'La máquina se completa sola en <b>Registrar trabajo</b>.':'Se abre sola la ficha de la máquina: desde ahí registrás el trabajo, cargás una emergencia o ves sus tareas y su plan.'}</div>
-<details class="card" style="margin-top:12px"><summary class="small">¿No anda la cámara? Escribí el código</summary><div class="row" style="margin-top:8px"><input id="scCode" placeholder="Ej.: HOR-04" style="text-transform:uppercase"><button class="btn sm" style="flex:0 0 auto" onclick="openMachineCode($('scCode').value)">Abrir</button></div></details>`}
+<div class="info small">Apuntá a la etiqueta QR de la máquina, a unos 15–25 cm. ${tk?'Al leerlo <b>empieza la tarea</b> y se abre el registro del trabajo.':forReg?'Al leerlo <b>empieza el trabajo</b> y se abre el registro.':'Se abre sola la ficha de la máquina: desde ahí registrás el trabajo, cargás una emergencia o ves sus tareas y su plan.'}</div>
+<details class="card" style="margin-top:12px" ${tk||forReg?'open':''}><summary class="small"><b>¿No anda la cámara o no se lee el QR?</b></summary><label>Escribí el código</label><div class="row"><input id="scCode" placeholder="Ej.: HOR-04" style="text-transform:uppercase"><button class="btn sm" style="flex:0 0 auto" onclick="openMachineCode($('scCode').value)">OK</button></div>
+<label>o elegí la máquina</label><select onchange="if(this.value)openMachineCode(this.value)"><option value="">Elegí…</option>${MACHINES.map(m=>`<option value="${esc(m.id)}">${esc(machineLabel(m))}</option>`).join('')}</select>
+${tk?`<button class="btn ghost block" style="margin-top:10px" onclick="startTask(this,'${tk.id}')">▶ Empezar sin escanear</button>`:''}</details>`}
 afterRender.escanear=async()=>{
   const msg=t=>{const e=$('scMsg');if(e)e.textContent=t};
   try{
@@ -1422,7 +1520,10 @@ afterRender.escanear=async()=>{
   }catch(e){stopScan();msg((e.name==='NotAllowedError'?'No se dio permiso para usar la cámara. En iPhone: Configuración → Safari → Cámara → Permitir (o borrá y volvé a agregar la app). ':'')+(e.message||'No se pudo abrir la cámara.'))}
 };
 function openMachineCode(raw){const code=codeFromQr(raw);if(!code)return toast('Escribí el código','bad');
-  const m=MACHINES.find(x=>x.id===code);if(m){toast('🏭 '+machineLabel(m),'good');if(S.scanFor==='registrar'){S.scanFor='';D.machine=machineLabel(m);D.other='';saveDraft();return go('registrar')}return go('maquina',{mach:code})}
+  const m=MACHINES.find(x=>x.id===code);if(m){toast('🏭 '+machineLabel(m),'good');if(S.scanFor==='registrar'){S.scanFor='';return startQrWork(m)}
+    if(String(S.scanFor||'').startsWith('task:')){const id=S.scanFor.slice(5),t=S.tasks.find(x=>x.id===id);S.scanFor='';
+      if(t&&t.machine_label&&t.machine_label!==machineLabel(m)&&!confirm(`Esta tarea es para «${t.machine_label}», pero leíste ${machineLabel(m)}.\n\n¿Empezar la tarea igual?`))return go('tareas');
+      return startTask(null,id)}return go('maquina',{mach:code})}
   const off=S.machinesAll.find(x=>x.code===code);toast(off?`${code} está dada de baja.`:`No existe la máquina ${code}.`,'bad');if(S.view!=='escanear')go('escanear')}
 
 /* Etiqueta individual (para máquinas nuevas o reponer una dañada): PNG de 5 × 5 cm a 300 dpi */
@@ -1601,8 +1702,8 @@ async function doInstall(){if(!installEvt)return;installEvt.prompt();const r=awa
 
 /* ===================== ARRANQUE ===================== */
 async function start(){
-  if(!session){go('login');return}
-  try{if(session.expires_at*1000-Date.now()<90000&&!(await refreshToken()))return go('login');
+  if(!session&&!(await silentLogin())){go('login');return}
+  try{if(session.expires_at*1000-Date.now()<90000&&!(await refreshToken())&&!(await silentLogin()))return go('login');
     await loadMe();
     if(!S.me){toast('No se encontró tu perfil. Avisale al supervisor.','bad');return go('login')}
     const meta=store.get('mat10_pending_meta',null);
