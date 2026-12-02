@@ -140,7 +140,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.13';
+const VERSION='V12.14';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -409,7 +409,7 @@ function taskCard(t){
     else if(t.status==='en_proceso')btns=(paused?`<button class="btn sm" onclick="taskAct(this,'${t.id}','reanudar')">▶ Reanudar</button>`:`<button class="btn ghost sm" onclick="taskAct(this,'${t.id}','pausar')">⏸ Pausar</button>`)+`<button class="btn sm" style="background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 Guardar y finalizar tarea</button>`;
     else btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`}
   else if(helper&&t.status!=='pendiente')btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`;
-  if(isSup()&&t.status!=='terminado')btns+=`<button class="btn del sm" onclick="delTask(this,'${t.id}')">🗑 Borrar</button>`;
+  if(isSup())btns+=`<button class="btn del sm" onclick="delTask(this,'${t.id}')">🗑 Borrar</button>`;
   const free=S.profiles.filter(p=>p.approved&&p.first_name&&p.id!==t.assigned_to&&!hs.includes(p.id));
   const helpBox=canHelp&&!S.v11Missing&&free.length?`<details style="margin-top:8px"><summary>👥 Sumar compañero que ayudó</summary><div class="row" style="margin-top:8px"><select id="hp_${t.id}"><option value="">Elegí compañero…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="addHelper(this,'${t.id}')">Sumar</button></div></details>`:'';
   return `<div class="card ${t.priority==='urgente'?'urgent':t.priority==='alta'?'alta':'accent'}">
@@ -424,7 +424,7 @@ async function removeHelper(btn,id,u){if(!confirm('¿Quitar a '+nameOf(u)+' de e
   await busy(btn,async()=>{try{await rpc('remove_task_helper',{p_task_id:id,p_user_id:u});S.helpers=S.helpers.filter(h=>!(h.task_id===id&&h.user_id===u));render()}catch(e){toast(e.message,'bad')}})}
 
 async function delTask(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
-  if(!confirm('¿Borrar esta tarea?\n"'+String(t.description||'').slice(0,80)+'"\n\nSe elimina como si no hubiera existido. No se puede deshacer.'))return;
+  if(!confirm('¿Borrar esta tarea'+(t.status==='terminado'?' TERMINADA':'')+'?\n"'+String(t.description||'').slice(0,80)+'"\n\nSe elimina como si no hubiera existido y deja de salir en los informes. No se puede deshacer.'+(t.status==='terminado'?'\n(Los trabajos registrados con fotos quedan guardados.)':'')))return;
   await busy(btn,async()=>{try{await rpc('delete_maintenance_task',{p_task_id:id});S.tasks=S.tasks.filter(x=>x.id!==id);S.helpers=S.helpers.filter(h=>h.task_id!==id);toast('Tarea borrada','good');render()}catch(e){toast(v122Msg(e),'bad')}})}
 
 /* ===================== EMERGENCIAS ===================== */
