@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Matenimiento Facilitas",
-  "short_name": "Matenimiento",
+  "name": "Mantenimiento Facilitas",
+  "short_name": "Mantenimiento",
   "description": "Tareas, partes de turno, repuestos, criticidad de máquinas e informes de mantenimiento de Mundo Facilitas",
   "lang": "es-AR",
   "start_url": "./index.html",
