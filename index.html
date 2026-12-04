@@ -147,7 +147,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.18';
+const VERSION='V12.19';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -273,7 +273,7 @@ async function refresh(manual){
 }
 
 /* ===================== NAVEGACIÓN ===================== */
-function go(v,opts){S.view=v;Object.assign(S,opts||{});render();window.scrollTo(0,0)}
+function go(v,opts){if(v==='planilla'&&!(opts&&'plLock' in opts))S.plLock='';S.view=v;Object.assign(S,opts||{});render();window.scrollTo(0,0)}
 function render(){
   const logged=!!(session&&S.me&&S.me.approved===true);
   $('nav').classList.toggle('hidden',!logged);
@@ -937,13 +937,15 @@ function plMatOptions(sec,sel){const mine=S.inv.filter(i=>partSec(i)===sec),gen=
 function vPlanilla(){
   if(!plSecs().length)return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Planillas</h2><div class="info">Las planillas son para Herrería y Mantenimiento edilicio. Si sos de uno de esos sectores, pedile al supervisor que te cambie la especialidad en Usuarios.</div>`;
   const tab=S.plTab||(isBoss()?'historial':'nueva');
-  const head=`<button class="btn ghost sm" onclick="go('${isBoss()?'mas':'inicio'}')">← ${isBoss()?'Más':'Inicio'}</button><h2>📝 Planillas de trabajo</h2>
+  const back=isBoss()&&!S.plLock;const head=`<button class="btn ghost sm" onclick="go('${back?'mas':'inicio'}')">← ${back?'Más':'Inicio'}</button><h2>${S.plLock?(S.plLock==='Herrería'?'⚒️ Registrar trabajo herrería':'🏢 Registrar trabajo edilicio'):'📝 Planillas de trabajo'}</h2>
 <div class="seg"><button class="${tab==='nueva'?'on':''}" onclick="S.plTab='nueva';render()">Nueva planilla</button><button class="${tab==='historial'?'on':''}" onclick="S.plTab='historial';loadPlanillas()">Historial</button></div>`;
   if(tab==='historial')return head+plHist();
+  if(S.plLock&&(!PL||PL.sec!==S.plLock)){PL=plEmpty(S.plLock);plSave()}
   plStart();const sec=PL.sec,si=secInfo(sec),her=sec==='Herrería';
   const qIn=(key,val)=>`<input type="number" min="0" step="1" inputmode="numeric" style="width:84px;text-align:center" value="${esc(val??'')}" oninput="PL.q['${key}']=this.value;plSave()">`;
-  return head+`${plSecs().length>1?`<div class="seg" style="margin-bottom:8px">${plSecs().map(x=>`<button class="${sec===x.k?'on':''}" onclick="PL=plEmpty('${x.k}');plSave();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
-<div class="card"><h3>${si.ic} ${her?'Herrería':'Mantenimiento edilicio'} · ${esc(nameOf(myId()))}</h3>
+  return head+`${plSecs().length>1&&!S.plLock?`<div class="seg" style="margin-bottom:8px">${plSecs().map(x=>`<button class="${sec===x.k?'on':''}" onclick="PL=plEmpty('${x.k}');plSave();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
+${PL.sec!==mySec()?`<div class="info" style="margin-bottom:8px">👁 Estás viendo la pantalla de ${her?'Fabián (herrería)':'Agustín (edilicio)'} tal como la ve él. Sus planillas guardadas están en «Historial».</div>`:''}
+<div class="card"><h3>${si.ic} ${her?'Herrería':'Mantenimiento edilicio'} · ${esc(PL.sec===mySec()?nameOf(myId()):(her?'Fabián':'Agustín'))}</h3>
 <label>Fecha</label><input type="date" value="${esc(PL.date)}" max="${today()}" onchange="PL.date=this.value;plSave()">
 ${her?`<div class="muted small" style="margin-top:8px">Anotá la cantidad de cada reparación que hiciste hoy y, debajo, los repuestos que usaste en ella (se descuentan solos del stock).</div>`+PL_HER.map(g=>`<h3 style="margin:16px 0 4px">${g.g}- ${esc(g.t)}</h3>${g.it.map((x,j)=>`<div class="list-item" style="padding:6px 0"><div class="line"><div><b>${esc(x)}</b></div>${qIn(g.g+(j+1),PL.q[g.g+(j+1)])}</div>${plRepRows(g.g+(j+1),sec)}</div>`).join('')}`).join(''):''}
 <h3 style="margin:16px 0 4px">${her?'F- Otras tareas':'Tareas'}</h3>
@@ -955,7 +957,7 @@ ${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.mat.push({id:'',q:''});plSave();render()">＋ Agregar material</button>
 ${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en Repuestos → «📥 Cargar al stock».</div>`}
 <label>Observaciones (opcional)</label><textarea style="min-height:64px" oninput="PL.notes=this.value;plSave()">${esc(PL.notes)}</textarea>
-<button class="btn block ok" style="margin-top:12px" onclick="savePlanilla(this)">💾 Guardar planilla</button>
+${PL.sec===mySec()?`<button class="btn block ok" style="margin-top:12px" onclick="savePlanilla(this)">💾 Guardar planilla</button>`:`<div class="info" style="margin-top:12px">👁 Vista de supervisor: así la ve ${PL.sec==='Herrería'?'Fabián':'Agustín'}. Solo él puede guardarla.</div>`}
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo cargado en la planilla?')){PL=plEmpty(PL.sec);plSave();render()}">Limpiar planilla</button></div>`}
 function plItems(){const her=PL.sec==='Herrería',out=[];
   if(her)PL_HER.forEach(g=>g.it.forEach((x,j)=>{const k=g.g+(j+1),q=plQty(PL.q[k]);const rs=(PL.m[k]||[]).filter(m=>m.id&&String(m.q).trim()!=='');
@@ -965,8 +967,8 @@ function plItems(){const her=PL.sec==='Herrería',out=[];
 const plMatLines=()=>[...Object.entries(PL.m||{}).flatMap(([k,l])=>(PL.sec==='Herrería'?l:[]).map(m=>({...m,key:k}))),...PL.mat.map(m=>({...m,key:''}))].filter(m=>m.id);
 /* V12.17: botones Registrar trabajo herrería / edilicio (cada uno lo completa solo su operario) */
 function openSecPl(sec){const who=sec==='Herrería'?'el herrero (Fabián)':'el operario edilicio (Agustín)';
-  if(mySec()===sec){if(!PL||PL.sec!==sec){PL=plEmpty(sec);plSave()}S.plTab='nueva';return go('planilla')}
-  if(isBoss()){S.plTab='historial';S.plF=sec;PL=PL&&PL.sec===sec?PL:plEmpty(sec);plSave();toast('Esta planilla la completa solo '+who+'. Acá ves sus planillas.','');return loadPlanillas().then(()=>go('planilla'))}
+  if(mySec()===sec){if(!PL||PL.sec!==sec){PL=plEmpty(sec);plSave()}S.plTab='nueva';return go('planilla',{plLock:sec})}
+  if(isBoss()){S.plTab='nueva';S.plF=sec;PL=PL&&PL.sec===sec?PL:plEmpty(sec);plSave();S.plLock=sec;S.plList=null;return go('planilla',{plLock:sec})}
   toast('Esta planilla la completa solo '+who+'.','bad')}
 async function savePlanilla(btn){
   if(PL.sec!==mySec())return toast(PL.sec==='Herrería'?'La planilla de Herrería la completa solo el herrero':'La planilla de Edilicio la completa solo el operario edilicio','bad');
@@ -994,8 +996,8 @@ function plSummary(p){return (p.items||[]).map(x=>`${x.cant!=null?x.cant+' × ':
 function plHist(){
   if(S.plList==null){setTimeout(loadPlanillas,0);return '<div class="card muted">Cargando…</div>'}
   if(S.plMissing)return '<div class="err">Falta correr el SQL de la V12.9 en Supabase (planillas).</div>';
-  const f=S.plF||'todos';let list=S.plList;if(f!=='todos')list=list.filter(p=>p.sector===f);
-  return `${isBoss()?`<div class="seg" style="margin-bottom:8px">${[['todos','Todas'],...STK.filter(x=>x.k).map(x=>[x.k,x.ic+' '+x.l])].map(([k,l])=>`<button class="${f===k?'on':''}" onclick="S.plF='${k}';render()">${l}</button>`).join('')}</div>
+  const f=S.plLock||S.plF||'todos';let list=S.plList;if(f!=='todos')list=list.filter(p=>p.sector===f);
+  return `${isBoss()?`${S.plLock?'':`<div class="seg" style="margin-bottom:8px">${[['todos','Todas'],...STK.filter(x=>x.k).map(x=>[x.k,x.ic+' '+x.l])].map(([k,l])=>`<button class="${f===k?'on':''}" onclick="S.plF='${k}';render()">${l}</button>`).join('')}</div>`}
 <div class="line" style="margin-bottom:8px"><div class="muted small">${list.length} planilla${list.length===1?'':'s'}</div><button class="btn sec sm" onclick="plDownload(this)">⬇️ Excel</button></div>`:''}
 <div class="card">${list.map(p=>{const si=secInfo(p.sector);return `<details class="list-item"><summary><b>${fmtD(p.log_date)}</b> · ${si.ic} ${esc(si.l)}${isBoss()?' · '+esc(nameOf(p.user_id)):''}<div class="muted small">${esc(plSummary(p).slice(0,140))||'Sin tareas'}</div></summary>
 <table class="mini" style="margin-top:6px"><tr><td><b>Grupo</b></td><td><b>Tarea</b></td><td><b>Cant.</b></td></tr>${(p.items||[]).map(x=>`<tr><td>${esc(x.grupo)}</td><td>${esc(x.tarea)}${x.repuestos?`<div class="muted small">🔩 ${esc(x.repuestos)}</div>`:''}</td><td>${x.cant??''}</td></tr>`).join('')}</table>
@@ -1004,7 +1006,7 @@ function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Pl
   head:['Fecha','Sector','Operario','Grupo','Tarea','Cantidad','Repuestos de esa tarea','Materiales usados (total)','Observaciones'],w:[12,22,22,34,40,10,44,50,40],
   rows:list.flatMap(p=>{const its=(p.items||[]).length?p.items:[{grupo:'',tarea:'',cant:null}],mat=(p.materials||[]).map(m=>m.unit==='cm'?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name).join(', ');
     return its.map((x,k)=>[fmtD(p.log_date),secInfo(p.sector).l,nameOf(p.user_id),x.grupo,x.tarea,x.cant!=null?Number(x.cant):'',x.repuestos||'',k?'':mat,k?'':(p.notes||'')])})}}
-async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
+async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plLock||S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
   const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
 /* ===================== PEDIDOS DE REPUESTOS E INSUMOS ===================== */
 let PQ={kind:'repuesto',part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:'',photos:[]};
