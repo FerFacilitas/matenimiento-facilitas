@@ -7,8 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Matenimiento">
-<title>Matenimiento Facilitas</title>
+<meta name="apple-mobile-web-app-title" content="Mantenimiento">
+<title>Mantenimiento Facilitas</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./icon-192.png">
@@ -131,7 +131,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <body>
 <header class="top">
   <img src="./logo-app.png" alt="Facilitas">
-  <div class="t"><b>Matenimiento</b><small id="who">Mundo Facilitas</small></div>
+  <div class="t"><b>Mantenimiento</b><small id="who">Mundo Facilitas</small></div>
   <button class="sync hidden" id="syncBtn" onclick="refresh(true)" aria-label="Actualizar" title="Actualizar">↻</button>
   <button class="sync dots hidden" id="masBtn" onclick="go('mas')" aria-label="Más opciones">⋮</button>
 </header>
@@ -147,7 +147,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.17';
+const VERSION='V12.18';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -299,7 +299,7 @@ function vLogin(){return `<div class="login-wrap"><img class="login-logo" src=".
 <label class="small" style="font-weight:700"><input type="checkbox" id="lRemember" style="width:auto" ${store.get('mat1212_remember',true)?'checked':''}> 🔒 Recordar contraseña en este celular</label>
 <button class="btn block" id="lBtn" type="submit">Ingresar</button>
 <div class="actions"><button class="btn ghost sm" type="button" onclick="doForgot(this)">Olvidé mi contraseña</button><button class="btn sec sm" type="button" onclick="go('signup')">Crear cuenta</button></div></form>
-${installBox()}<p class="muted small" style="text-align:center">Matenimiento Facilitas ${VERSION} · <a href="#" onclick="go('ayuda');return false">Cómo instalar en el celular</a></p></div>`}
+${installBox()}<p class="muted small" style="text-align:center">Mantenimiento Facilitas ${VERSION} · <a href="#" onclick="go('ayuda');return false">Cómo instalar en el celular</a></p></div>`}
 /* V12.12: recordar contraseña en este celular (queda guardada solo en este teléfono) */
 const credGet=()=>{const c=store.get('mat1212_cred',null);if(!c)return null;try{return {e:c.e,p:decodeURIComponent(escape(atob(c.p)))}}catch{return null}};
 const credSet=(e,p)=>store.set('mat1212_cred',{e,p:btoa(unescape(encodeURIComponent(p)))});
@@ -1072,7 +1072,7 @@ async function syncPush(){S.pushOn=await pushState();if(S.pushOn!=='on')return;t
 async function unlinkPush(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(sub){await rpc('delete_push_subscription',{p_endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}}catch{}}
 function pushBanner(){const st=S.pushOn;if(!st||st==='on'||st==='nosoporta'||S.v11Missing)return '';
   if(st==='instalar')return `<div class="note" style="margin-bottom:12px">🔔 Para recibir avisos de tareas nuevas en el iPhone, instalá la app: <b>Compartir → Agregar a pantalla de inicio</b> y abrila desde el ícono.</div>`;
-  if(st==='bloqueado')return `<div class="note" style="margin-bottom:12px">🔕 Los avisos están bloqueados en este celular. Activalos en Ajustes → Notificaciones → Matenimiento (o en los permisos del sitio en Chrome).</div>`;
+  if(st==='bloqueado')return `<div class="note" style="margin-bottom:12px">🔕 Los avisos están bloqueados en este celular. Activalos en Ajustes → Notificaciones → Mantenimiento (o en los permisos del sitio en Chrome).</div>`;
   return `<div class="card alta"><div class="title">🔔 Activá los avisos</div><p class="muted small" style="margin:6px 0 0">Así te llega una notificación cuando te asignan una tarea, aunque tengas la app cerrada.</p><button class="btn yel block" onclick="enablePush(this)">Activar avisos en este celular</button></div>`}
 function pushCard(){const st=S.pushOn;const t={on:'✅ Activados en este celular',off:'Desactivados',bloqueado:'🔕 Bloqueados en los ajustes del celular',instalar:'Primero hay que instalar la app (iPhone)',nosoporta:'Este navegador no permite avisos'}[st]||'…';
   return `<div class="card"><h3>🔔 Avisos</h3><p class="muted small" style="margin-top:0">Estado: <b>${t}</b></p>
@@ -1226,7 +1226,7 @@ async function delHist(btn,id){const h=S.hist.find(x=>x.id===id);if(!h||!confirm
 /* ===================== MÁS ===================== */
 function vMas(){const it=(v,ic,t)=>`<a href="#" onclick="go('${v}');return false"><span class="ic">${ic}</span>${t}<span class="ar">›</span></a>`;
   return `<h2>Más</h2><div class="card menu">${PM_ON?it('preventivo','🛠','Preventivo del mes'):''}${PM_ON&&isSup()?it('plan','📋','Plan preventivo'):''}${it('calendario','📅','Calendario de producción')}${it('avisos','📣',isBoss()?'Avisos (mandar aviso)':'Avisos')}${it('maquinas','🏭','Máquinas y criticidad')}${it('pedidos','📦','Pedidos de repuestos e insumos')}${isBoss()||mySec()?it('planilla','📝','Planillas Herrería / Edilicio'):''}${it('perfil','👤','Mi perfil y avisos')}${isBoss()?it('asignar','🗂️','Asignar tarea'):''}${isSup()?it('usuarios','👥','Usuarios (invitar y eliminar)'):''}${isSup()?it('precios','💲','Precios del stock'):''}${isSup()?it('informes','📊','Informes a Google Drive (Excel)'):''}${it('ayuda','❓','Ayuda e instalación')}</div>
-${installBox()}<button class="btn ghost block" onclick="if(confirm('¿Cerrar sesión en este celular?'))logout()">Cerrar sesión</button><p class="muted small" style="text-align:center">Matenimiento Facilitas ${VERSION}</p>`}
+${installBox()}<button class="btn ghost block" onclick="if(confirm('¿Cerrar sesión en este celular?'))logout()">Cerrar sesión</button><p class="muted small" style="text-align:center">Mantenimiento Facilitas ${VERSION}</p>`}
 function vPerfil(){const p=S.me;return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Mi perfil</h2><div class="card">
 <div class="row"><div><label>Nombre</label><input id="fFirst" value="${esc(p.first_name||'')}"></div><div><label>Apellido</label><input id="fLast" value="${esc(p.last_name||'')}"></div></div>
 <label>Especialidad</label><select id="fSpec">${SPECIALTIES.map(s=>`<option ${p.specialty===s?'selected':''}>${s}</option>`).join('')}</select>
@@ -1253,7 +1253,7 @@ async function assignTask(btn){const who=$('aWho').value,mv=$('aMach').value,des
     toast('Tarea asignada a '+nameOf(who),'good');S.preMach='';await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}catch(e){toast(e.message,'bad')}})}
 afterRender.usuarios=async()=>{if(isSup()&&!S.emails){S.emails={};try{const r=await rpc('user_emails');S.emails=Object.fromEntries(r.map(x=>[x.id,x.email]));if(S.view==='usuarios')render()}catch{}}
   if(S.pushDev||S.v11Missing)return;try{const r=await rpc('push_status');S.pushDev=Object.fromEntries(r.map(x=>[x.user_id,x.devices]));if(S.view==='usuarios')render()}catch{S.pushDev={}}};
-function inviteText(link){return `Hola! Te paso la app de *Matenimiento Facilitas* 🔧
+function inviteText(link){return `Hola! Te paso la app de *Mantenimiento Facilitas* 🔧
 ${link}
 
 *1) Abrila en el navegador*
