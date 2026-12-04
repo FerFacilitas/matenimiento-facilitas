@@ -25,6 +25,10 @@ header.top .t{flex:1;min-width:0}
 header.top .t b{display:block;font-size:17px;letter-spacing:.2px}
 header.top .t small{opacity:.85;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 header.top .sync{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
+header.top #syncBtn{font-size:22px;width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+header.top #syncBtn.hidden{display:none}
+header.top .dots{font-size:24px;font-weight:900;line-height:1;width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+header.top .dots.on{background:#fff;color:var(--red)}
 main{padding:14px 14px calc(env(safe-area-inset-bottom) + 92px);max-width:760px;margin:0 auto}
 h2{font-size:21px;margin:6px 2px 12px}
 h3{font-size:17px;margin:0 0 10px}
@@ -75,6 +79,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--red);border-colo
 .menu a .ic{width:36px;height:36px;border-radius:10px;background:var(--red-l);display:grid;place-items:center;font-size:19px}
 .menu a .ar{margin-left:auto;color:#aaa}
 nav.bottom{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding:6px 4px calc(env(safe-area-inset-bottom) + 6px)}
+nav.bottom{grid-template-columns:repeat(6,1fr)!important;padding-left:2px;padding-right:2px}nav.bottom button{font-size:10px!important;padding:4px 1px!important}
 nav.bottom button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;color:var(--mut);padding:4px 0;font-weight:600;line-height:1.1;text-align:center}
 nav.bottom button.main{font-size:11px;color:var(--red)}
 nav.bottom button i{font-style:normal;font-size:22px;line-height:1.1}
@@ -127,20 +132,22 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <header class="top">
   <img src="./logo-app.png" alt="Facilitas">
   <div class="t"><b>Matenimiento</b><small id="who">Mundo Facilitas</small></div>
-  <button class="sync hidden" id="syncBtn" onclick="refresh(true)">↻ Actualizar</button>
+  <button class="sync hidden" id="syncBtn" onclick="refresh(true)" aria-label="Actualizar" title="Actualizar">↻</button>
+  <button class="sync dots hidden" id="masBtn" onclick="go('mas')" aria-label="Más opciones">⋮</button>
 </header>
 <main id="app"></main>
 <nav class="bottom hidden" id="nav">
   <button data-v="inicio" onclick="go('inicio')"><i>🏠</i>Inicio</button>
   <button data-v="tareas" onclick="go('tareas')"><i>📋</i>Tareas</button>
   <button data-v="registrar" class="main" onclick="go('registrar')"><i>＋</i>Registrar trabajo</button>
+  <button id="navHer" class="main" onclick="openSecPl('Herrería')"><i>⚒️</i>Registrar trabajo herrería</button>
+  <button id="navEdi" class="main" onclick="openSecPl('Mantenimiento edilicio')"><i>🏢</i>Registrar trabajo edilicio</button>
   <button data-v="repuestos" onclick="go('repuestos')"><i>🔩</i>Repuestos</button>
-  <button data-v="mas" onclick="go('mas')"><i>☰</i>Más</button>
 </nav>
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.16';
+const VERSION='V12.17';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -240,7 +247,7 @@ const REQST={pendiente:['Pendiente','b-pend'],pedido:['Pedido','b-proc'],recibid
 async function loadMe(){const r=await api('/rest/v1/profiles?id=eq.'+myId()+'&select=*');S.me=r[0]||null;return S.me}
 async function refresh(manual){
   if(!session)return;
-  const b=$('syncBtn');if(manual)b.textContent='↻ …';
+  const b=$('syncBtn');if(manual)b.textContent='…';
   try{
     const [profiles,tasks,parts,inv,moves]=await Promise.all([
       api('/rest/v1/profiles?select=id,first_name,last_name,specialty,role,approved,shift_start,shift_end&order=first_name.asc'),
@@ -262,16 +269,19 @@ async function refresh(manual){
     if(manual)toast('Datos actualizados','good');
     if(['inicio','tareas','maquinas','maquina','usuarios','pedidos','inventario','plan','avisos','calendario','preventivo'].includes(S.view)||manual)render();
   }catch(e){toast('No se pudo actualizar: '+e.message,'bad')}
-  finally{b.textContent='↻ Actualizar'}
+  finally{b.textContent='↻'}
 }
 
 /* ===================== NAVEGACIÓN ===================== */
 function go(v,opts){S.view=v;Object.assign(S,opts||{});render();window.scrollTo(0,0)}
 function render(){
   const logged=!!(session&&S.me&&S.me.approved===true);
-  $('nav').classList.toggle('hidden',!logged);$('syncBtn').classList.toggle('hidden',!logged);
+  $('nav').classList.toggle('hidden',!logged);
+  $('syncBtn').classList.toggle('hidden',!logged);$('masBtn').classList.toggle('hidden',!logged);
+  $('masBtn').classList.toggle('on',S.view==='mas'||['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','precios'].includes(S.view));
   $('who').textContent=logged?(nameOf(myId())+' · '+({supervisor:'Supervisor',jefe:'Jefe de mantenimiento',operario:'Operario'}[role()]||role())):'Mundo Facilitas';
-  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','planilla','precios'].includes(S.view))||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='inicio'&&S.view==='novedad')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
+  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','planilla','precios'].includes(S.view)&&S.view!=='planilla')||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='inicio'&&S.view==='novedad')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
+  {const ps=S.view==='planilla'&&PL?PL.sec:'';$('navHer').classList.toggle('on',ps==='Herrería');$('navEdi').classList.toggle('on',ps==='Mantenimiento edilicio')}
   const V={login:vLogin,signup:vSignup,pending:vPending,recovery:vRecovery,inicio:vInicio,tareas:vTareas,registrar:vRegistrar,repuestos:vRepuestos,mas:vMas,perfil:vPerfil,asignar:vAsignar,usuarios:vUsuarios,informes:vInformes,ayuda:vAyuda,maquinas:vMaquinas,maquina:vMaquina,emergencia:vEmergencia,pedidos:vPedidos,inventario:vInventario,preventivo:vPreventivo,calendario:vCalendario,plan:vPlan,planedit:vPlanEdit,maqedit:vMaqEdit,avisos:vAvisos,escanear:vEscanear,planilla:vPlanilla,precios:vPrecios,novedad:vNovedad};
   if(!logged&&!['login','signup','pending','recovery','ayuda'].includes(S.view))S.view='login';
   if(S.view!=='escanear'&&typeof stopScan==='function')stopScan();
@@ -397,6 +407,7 @@ function vNovedad(){const p=novOf();const back=`<button class="btn ghost sm" onc
 <div class="card ${p.status==='pendiente'?'alta':p.status==='cierre'?'':'accent'}">
 <div class="line"><div><div class="title">${esc(p.machine_label||'Cierre de turno')}</div><div class="muted small">${esc(nameOf(p.user_id))} · ${fmtDT(p.created_at)}</div></div>${badge(STATUS,p.status)}</div>
 ${p.status!=='cierre'||p.description!=='Cierre de turno'?`<p style="margin:8px 0 0;white-space:pre-wrap">${esc(p.description)}</p>`:''}
+${t&&helpersOf(t.id).length?`<p class="muted small" style="margin:6px 0 0">👥 Con: ${esc(helpersOf(t.id).map(nameOf).join(', '))}</p>`:''}
 ${t&&t.started_at?`<p class="muted small" style="margin:6px 0 0">⏱ Tiempo trabajado: <b>${hhmm(taskSeconds(t))}</b>${t.description&&!t.via_qr?' · Tarea: '+esc(t.description.slice(0,80)):''}</p>`:''}
 ${p.spare_parts?`<p class="muted small" style="margin:6px 0 0">🔩 ${esc(p.spare_parts)}</p>`:''}
 ${p.photo_urls?.length?`<div class="thumbs">${p.photo_urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="Foto"></a>`).join('')}</div>`:''}
@@ -486,7 +497,7 @@ async function taskAct(btn,id,action){
 }
 
 /* ===================== REGISTRAR TRABAJO ===================== */
-const emptyDraft=()=>({machine:'',other:'',taskId:'',desc:'',status:'terminado',parts:[],next:'',photos:[]});
+const emptyDraft=()=>({machine:'',other:'',taskId:'',desc:'',status:'terminado',parts:[],next:'',photos:[],helpers:[]});
 let D={...emptyDraft(),...(store.get('mat10_draft',null)||{})};
 const saveDraft=()=>store.set('mat10_draft',D);
 function startDraftFromTask(id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
@@ -584,6 +595,7 @@ ${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vincu
 ${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc((t.via_qr?'📷 Trabajo con QR':t.description.slice(0,50))+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
 <label>Trabajo realizado / falla encontrada</label><textarea id="dDesc" oninput="D.desc=this.value;saveDraft()" placeholder="Qué falla tenía y qué se hizo">${esc(D.desc)}</textarea>
 <label>Estado</label><div class="seg" style="margin:0">${['terminado','en_proceso','pendiente'].map(s=>`<button class="${D.status===s?'on':''}" onclick="D.status='${s}';saveDraft();render()">${STATUS[s][0]}</button>`).join('')}</div>
+${helpBoxReg(lt)}
 <label>Repuestos usados <span class="muted small" style="font-weight:400">(se descuentan del inventario)</span></label>
 <div id="dParts">${D.parts.map((p,i)=>`<div class="partrow"><select onchange="D.parts[${i}].id=this.value;saveDraft()">${partOptions(p.id)}</select><input type="number" min="1" step="any" inputmode="decimal" value="${esc(p.qty)}" oninput="D.parts[${i}].qty=this.value;saveDraft()"><button onclick="D.parts.splice(${i},1);saveDraft();render()" aria-label="Quitar">×</button></div>`).join('')}</div>
 <button class="btn ghost sm" style="margin-top:8px" onclick="D.parts.push({id:'',qty:1});saveDraft();render()">＋ Agregar repuesto</button>
@@ -611,6 +623,13 @@ async function addPhotos(input){const files=[...input.files].slice(0,MAX_PHOTOS-
   const b=$('phBtn');if(b)b.innerHTML='<span class="spin" style="border-color:#bbb;border-top-color:#333"></span> Subiendo foto…';
   let ok=0;for(const f of files){try{D.photos.push(await uploadPhoto(await shrinkPhoto(f)));saveDraft();ok++}catch(e){toast('Foto no subida: '+e.message,'bad')}}
   if(ok)toast(ok===1?'Foto agregada':ok+' fotos agregadas','good');if(S.view==='registrar')render()}
+/* V12.17: sumar operarios que ayudaron desde Registrar trabajo */
+function helpBoxReg(lt){if(S.v11Missing)return '';const prev=lt?helpersOf(lt.id):[],sel=(D.helpers||[]).filter(u=>!prev.includes(u));
+  const free=S.profiles.filter(p=>p.approved&&p.first_name&&p.id!==myId()&&p.id!==lt?.assigned_to&&!prev.includes(p.id)&&!sel.includes(p.id));
+  const chip=(u,rm)=>`<span class="badge" style="display:inline-flex;align-items:center;gap:6px;margin:0 6px 6px 0;padding:6px 10px;font-size:14px">👤 ${esc(nameOf(u))}${rm?` <a href="#" style="color:#b42318;text-decoration:none;font-weight:700" onclick="D.helpers=(D.helpers||[]).filter(x=>x!=='${u}');saveDraft();render();return false">✕</a>`:''}</span>`;
+  return `<label>👥 Operarios que trabajaron con vos <span class="muted small" style="font-weight:400">(si la tarea no se pudo hacer solo)</span></label>
+<div>${prev.map(u=>chip(u,false)).join('')}${sel.map(u=>chip(u,true)).join('')}</div>
+${free.length?`<div class="row"><select id="regHelp"><option value="">Elegí operario…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sec sm" style="flex:0 0 auto" onclick="const u=$('regHelp').value;if(!u)return toast('Elegí el operario','bad');D.helpers=[...(D.helpers||[]),u];saveDraft();render()">＋ Agregar operario</button></div>`:''}`}
 async function saveWork(btn){
   const label=draftLabel(),desc=D.desc.trim();
   if(!label)return toast('Elegí el equipo','bad');if(!desc)return toast('Describí el trabajo realizado','bad');
@@ -622,7 +641,8 @@ async function saveWork(btn){
   const m=MACHINES.find(x=>machineLabel(x)===label);
   const partsText=parts.map(p=>{const it=S.inv.find(i=>i.id===p.id);return `${it?.part_code||''} ${it?.part_name||''} x${p.qty}`.trim()}).join('; ');
   await busy(btn,async()=>{
-    const body={user_id:myId(),machine_label:label,description:desc,status:D.status,spare_parts:partsText,handover_notes:D.next.trim()};
+    const hl=[...new Set(D.helpers||[])],hTask=D.taskId&&S.tasks.some(t=>t.id===D.taskId)?D.taskId:'';
+    const body={user_id:myId(),machine_label:label,description:desc+(hl.length&&!hTask?'\n👥 Con: '+hl.map(nameOf).join(', '):''),status:D.status,spare_parts:partsText,handover_notes:D.next.trim()};
     if(!S.v11Missing){body.photo_urls=D.photos;body.work_task_id=D.taskId||null}
     try{await api('/rest/v1/shift_parts',{method:'POST',prefer:'return=minimal',body})}
     catch(e){return toast('No se guardó el trabajo: '+e.message,'bad')}
@@ -630,11 +650,12 @@ async function saveWork(btn){
     for(const p of parts){const it=S.inv.find(i=>i.id===p.id);
       try{await rpc('register_spare_part_movement',{p_part_id:p.id,p_movement_type:'retiro',p_quantity:qIn(it,p.qty),p_machine_code:m?.id||null,p_machine_name:m?.name||label,p_work_task_id:D.taskId||null,p_unit_cost:null,p_notes:'Trabajo: '+desc.slice(0,120),p_original_movement_id:null})}
       catch(e){fails.push((it?.part_name||'repuesto')+': '+e.message)}}
-    D=emptyDraft();saveDraft();
+    if(hTask)for(const u of hl){if(helpersOf(hTask).includes(u))continue;try{await rpc('add_task_helper',{p_task_id:hTask,p_user_id:u});S.helpers.push({task_id:hTask,user_id:u,added_by:myId()})}catch(e){fails.push('Operario '+nameOf(u)+': '+e.message)}}
+    const keepStatus=D.status;D=emptyDraft();saveDraft();
     const lt=S.tasks.find(t=>t.id===body.work_task_id);let tmsg='';
     if(lt){try{if(lt.via_qr)await rpc('set_qr_task_description',{p_task_id:lt.id,p_description:desc});
-      if(D.status==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'reanudar'});const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}}catch(e){}}
-    if(fails.length)alert('El trabajo se guardó, pero NO se descontaron estos repuestos:\n\n'+fails.join('\n')+'\n\nRegistralos desde Repuestos o avisá al jefe.');
+      if(keepStatus==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'reanudar'});const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}}catch(e){}}
+    if(fails.length)alert('El trabajo se guardó, pero esto NO se pudo registrar:\n\n'+fails.join('\n')+'\n\nRevisalo o avisá al jefe.');
     else toast((parts.length?'Trabajo guardado y repuestos descontados':'Trabajo guardado')+tmsg,'good');
     await refresh();go('inicio');
   });
@@ -706,15 +727,16 @@ ${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock p
 }
 /* ===================== V12.10: REPUESTOS DE HERRERÍA Y EDILICIO (carga simple de stock) ===================== */
 const EDI_MATS=['Pintura','Cortina sanitaria','Pincel','Rodillo','Lija','Masilla','Enduido','Diluyente','Cinta de papel','Silicona'];
-function rsEmpty(sec){return sec==='Herrería'?{sec,rows:[{k:'rueda',q:''},{k:'horq',q:''},...[1,2,3,4,5].map(()=>({k:'hierro',car:'',q:''}))],notes:''}
+function rsEmpty(sec){return sec==='Herrería'?{sec,rows:[...HER_REP.map((r,i)=>({k:'fix',i,q:''})),...[1,2,3,4,5].map(()=>({k:'hierro',car:'',q:''}))],notes:''}
   :{sec,rows:[1,2,3,4,5,6].map(()=>({k:'edi',mat:'',car:'',q:''})),notes:''}}
-let RS=store.get('mat1210_rs',null);
-const rsSave=()=>store.set('mat1210_rs',RS);
+let RS=store.get('mat1217_rs',null);
+const rsSave=()=>store.set('mat1217_rs',RS);
 const slug=t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').slice(0,24).replace(/^-+|-+$/g,'');
 const findSecPart=(sec,name)=>S.inv.find(i=>partSec(i)===sec&&String(i.part_name).trim().toLowerCase()===name.trim().toLowerCase());
 function rsTarget(r,sec){ // {name,code,cm,desc}
   if(r.k==='rueda')return {name:'Ruedas',code:'HER-RUEDA'};
   if(r.k==='horq')return {name:'Horquillas',code:'HER-HORQ'};
+  if(r.k==='fix'){const h=HER_REP[r.i];return h[2]?{name:h[0],code:h[1],cm:true,desc:h[0]}:{name:h[0],code:h[1]}}
   if(r.k==='hierro')return {name:'Hierro · '+r.car.trim(),code:'HER-H-'+slug(r.car),cm:true,desc:r.car.trim()};
   const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():'');return {name:n,code:'EDI-'+slug(n)}}
 function vRepSector(sec){
@@ -729,10 +751,11 @@ function vRepSector(sec){
   const rows=RS.rows.map((r,i)=>{
     if(r.k==='rueda')return row(i,'Ruedas',`<div style="flex:1"></div>${inp(i,'q','Cant.','90px',1)}`);
     if(r.k==='horq')return row(i,'Horquillas',`<div style="flex:1"></div>${inp(i,'q','Cant.','90px',1)}`);
+    if(r.k==='fix'){const h=HER_REP[r.i];return row(i,esc(h[0]),`<div style="flex:1"></div>${inp(i,'q',h[2]?'Metros':'Cant.','90px',1)}`)}
     if(r.k==='hierro'){n++;return row(i,'Hierro '+n,`<div style="flex:1">${inp(i,'car','Características (ej: caño cuadrado 40x40 1,6 mm)')}</div>${inp(i,'q','Metros','90px',1)}`)}
     return `<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px;margin-top:6px"><input list="ediMats" placeholder="Material" value="${esc(r.mat)}" oninput="RS.rows[${i}].mat=this.value;rsSave()"><input placeholder="Característica" value="${esc(r.car)}" oninput="RS.rows[${i}].car=this.value;rsSave()">${inp(i,'q','Cant.','',1)}</div>`}).join('');
   return `${isBoss()?repTabs():''}<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>
-<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Los hierros van en metros (podés poner decimales: 1,5).':'Si el material ya existe con la misma característica, se suma a ese.'}</p>
+<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Las planchuelas y los hierros van en metros (podés poner decimales: 1,5).':'Si el material ya existe con la misma característica, se suma a ese.'}</p>
 ${her?'':`<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px" class="muted small"><b>Material</b><b>Característica</b><b>Cantidad</b></div><datalist id="ediMats">${EDI_MATS.map(m=>`<option value="${m}">`).join('')}</datalist>`}
 ${rows}
 ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.push({k:'edi',mat:'',car:'',q:''});rsSave();render()">＋ Agregar renglón</button>`}
@@ -894,10 +917,16 @@ async function newPart(btn){
 }
 
 /* ===================== V12.9: PLANILLAS DE HERRERÍA Y EDILICIO ===================== */
-const PL_HER=[{g:'A',t:'Reparación de moldes',it:['Patys','Panchos','Molde']},{g:'B',t:'Reparación de carros de hornos',it:['Cambiar ruedas','Cambiar horquillas','Soldar estructura rota']},{g:'C',t:'Reparación de carros de enfriado',it:['Cambiar ruedas','Cambiar horquillas','Soldar estructura rota']}];
-const plEmpty=sec=>({sec,date:today(),q:{},free:[{t:'',q:''}],mat:[{id:'',q:''}],notes:''});
-let PL=store.get('mat129_pl',null);
-const plSave=()=>store.set('mat129_pl',PL);
+/* V12.17: planilla del día de Herrería (cada reparación con sus repuestos utilizados) */
+const PL_HER=[{g:'A',t:'Reparación de carros',it:['Horno','Doly','Enfriado']},{g:'B',t:'Reparación de moldes',it:['Pan','Paty','Pancho']},{g:'C',t:'Reparación de bandejas y ganchos',it:['Bandeja','Ganchos']},{g:'D',t:'Reparación de vehículos',it:['Camionetas','Camiones']},{g:'E',t:'Reparaciones auxiliares',it:['Máquinas','Repuestos','Modificaciones']}];
+/* repuestos fijos del stock de Herrería (cm = se carga en metros) */
+const HER_REP=[['Ruedas','HER-RUEDA'],['Guía de carros','HER-GUIA'],['Horquillas','HER-HORQ'],['Buje de ruedas','HER-BUJE'],['Electrodos','HER-ELECTRODO'],['Electrodo inoxidable','HER-ELECT-INOX'],['Disco de corte','HER-DISCO-CORTE'],['Disco flap','HER-DISCO-FLAP'],['Alambre p/ MIG','HER-ALAMBRE-MIG'],['Planchuela 1/2','HER-PLANCH-1-2',1],['Planchuela 1/8','HER-PLANCH-1-8',1],['Bulón MT8-20mm','HER-BULON-MT8-20'],['Bulón NT8-70mm','HER-BULON-NT8-70'],['Antiadherente de soldadura','HER-ANTIADH']];
+const plEmpty=sec=>({sec,date:today(),q:{},m:{},free:[{t:'',q:''}],mat:[{id:'',q:''}],notes:''});
+let PL=store.get('mat1217_pl',null);if(PL&&!PL.m)PL.m={};
+const plSave=()=>store.set('mat1217_pl',PL);
+const plKeyLbl=key=>{const g=PL_HER.find(x=>x.g===key[0]);return g?g.g+'- '+g.t+': '+(g.it[Number(key.slice(1))-1]||''):key};
+function plRepRows(key,sec){const rows=PL.m[key]||[];return `${rows.map((m,i)=>`<div class="partrow" style="margin:4px 0 0 18px"><select onchange="PL.m['${key}'][${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${uni(S.inv.find(x=>String(x.id)===String(m.id)))?'Metros':'Cant.'}" value="${esc(m.q)}" oninput="PL.m['${key}'][${i}].q=this.value;plSave()"><button onclick="PL.m['${key}'].splice(${i},1);plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
+<button class="btn ghost sm" style="margin:4px 0 0 18px;padding:4px 10px;font-size:13px" onclick="(PL.m['${key}']=PL.m['${key}']||[]).push({id:'',q:''});plSave();render()">🔩 ＋ Repuesto utilizado</button>`}
 const plSecs=()=>isBoss()?STK.filter(x=>x.k):STK.filter(x=>x.k&&x.k===mySec());
 function plStart(){if(!PL||!plSecs().some(x=>x.k===PL.sec)){const s=plSecs()[0];PL=s?plEmpty(s.k):null}return PL}
 const plQty=v=>{const n=Number(String(v).replace(',','.'));return Number.isFinite(n)&&n>0?n:0};
@@ -916,27 +945,36 @@ function vPlanilla(){
   return head+`${plSecs().length>1?`<div class="seg" style="margin-bottom:8px">${plSecs().map(x=>`<button class="${sec===x.k?'on':''}" onclick="PL=plEmpty('${x.k}');plSave();render()">${x.ic} ${esc(x.l)}</button>`).join('')}</div>`:''}
 <div class="card"><h3>${si.ic} ${her?'Herrería':'Mantenimiento edilicio'} · ${esc(nameOf(myId()))}</h3>
 <label>Fecha</label><input type="date" value="${esc(PL.date)}" max="${today()}" onchange="PL.date=this.value;plSave()">
-${her?PL_HER.map(g=>`<h3 style="margin:16px 0 4px">${g.g}- ${esc(g.t)}</h3>${g.it.map((x,j)=>`<div class="line list-item" style="padding:6px 0"><div>${j+1}- ${esc(x)}</div>${qIn(g.g+(j+1),PL.q[g.g+(j+1)])}</div>`).join('')}`).join(''):''}
-<h3 style="margin:16px 0 4px">${her?'D- Tareas varias':'Tareas'}</h3>
+${her?`<div class="muted small" style="margin-top:8px">Anotá la cantidad de cada reparación que hiciste hoy y, debajo, los repuestos que usaste en ella (se descuentan solos del stock).</div>`+PL_HER.map(g=>`<h3 style="margin:16px 0 4px">${g.g}- ${esc(g.t)}</h3>${g.it.map((x,j)=>`<div class="list-item" style="padding:6px 0"><div class="line"><div><b>${esc(x)}</b></div>${qIn(g.g+(j+1),PL.q[g.g+(j+1)])}</div>${plRepRows(g.g+(j+1),sec)}</div>`).join('')}`).join(''):''}
+<h3 style="margin:16px 0 4px">${her?'F- Otras tareas':'Tareas'}</h3>
 <div class="muted small">Escribí la tarea y la cantidad.</div>
 ${PL.free.map((f,i)=>`<div class="partrow"><input placeholder="${her?'Ej: Reparar portón, soldar baranda…':'Ej: Pintar pared depósito, cambiar cortina baño…'}" value="${esc(f.t)}" oninput="PL.free[${i}].t=this.value;plSave()"><input type="number" min="0" step="1" inputmode="numeric" placeholder="Cant." value="${esc(f.q)}" oninput="PL.free[${i}].q=this.value;plSave()"><button onclick="PL.free.splice(${i},1);if(!PL.free.length)PL.free.push({t:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.free.push({t:'',q:''});plSave();render()">＋ Agregar tarea</button>
-<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>
+${her?`<h3 style="margin:16px 0 4px">🧰 Otros repuestos usados</h3><div class="muted small">Si usaste algo que no corresponde a una reparación de arriba.</div>`:`<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>`}
 ${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${uni(S.inv.find(x=>String(x.id)===String(m.id)))?'Metros':'Cant.'}" value="${esc(m.q)}" oninput="PL.mat[${i}].q=this.value;plSave()"><button onclick="PL.mat.splice(${i},1);if(!PL.mat.length)PL.mat.push({id:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.mat.push({id:'',q:''});plSave();render()">＋ Agregar material</button>
-${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en Repuestos → «Ingresó un repuesto o material».</div>`}
+${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en Repuestos → «📥 Cargar al stock».</div>`}
 <label>Observaciones (opcional)</label><textarea style="min-height:64px" oninput="PL.notes=this.value;plSave()">${esc(PL.notes)}</textarea>
 <button class="btn block ok" style="margin-top:12px" onclick="savePlanilla(this)">💾 Guardar planilla</button>
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo cargado en la planilla?')){PL=plEmpty(PL.sec);plSave();render()}">Limpiar planilla</button></div>`}
 function plItems(){const her=PL.sec==='Herrería',out=[];
-  if(her)PL_HER.forEach(g=>g.it.forEach((x,j)=>{const q=plQty(PL.q[g.g+(j+1)]);if(q)out.push({grupo:g.g+'- '+g.t,tarea:x,cant:q})}));
-  PL.free.forEach(f=>{const t=f.t.trim();if(t)out.push({grupo:her?'D- Tareas varias':'Tareas',tarea:t,cant:plQty(f.q)||null})});return out}
+  if(her)PL_HER.forEach(g=>g.it.forEach((x,j)=>{const k=g.g+(j+1),q=plQty(PL.q[k]);const rs=(PL.m[k]||[]).filter(m=>m.id&&String(m.q).trim()!=='');
+    if(q||rs.length)out.push({grupo:g.g+'- '+g.t,tarea:x,cant:q||null,repuestos:rs.map(m=>{const it=S.inv.find(i=>String(i.id)===String(m.id));return (isCm(it)?fq(it,qIn(it,m.q))+' de ':m.q+' × ')+(it?.part_name||'')}).join(', ')})}));
+  PL.free.forEach(f=>{const t=f.t.trim();if(t)out.push({grupo:her?'F- Otras tareas':'Tareas',tarea:t,cant:plQty(f.q)||null})});return out}
+/* todas las líneas de repuestos de la planilla: [{id,q,key}] (key = reparación o '' para "otros") */
+const plMatLines=()=>[...Object.entries(PL.m||{}).flatMap(([k,l])=>(PL.sec==='Herrería'?l:[]).map(m=>({...m,key:k}))),...PL.mat.map(m=>({...m,key:''}))].filter(m=>m.id);
+/* V12.17: botones Registrar trabajo herrería / edilicio (cada uno lo completa solo su operario) */
+function openSecPl(sec){const who=sec==='Herrería'?'el herrero (Fabián)':'el operario edilicio (Agustín)';
+  if(mySec()===sec){if(!PL||PL.sec!==sec){PL=plEmpty(sec);plSave()}S.plTab='nueva';return go('planilla')}
+  if(isBoss()){S.plTab='historial';S.plF=sec;PL=PL&&PL.sec===sec?PL:plEmpty(sec);plSave();toast('Esta planilla la completa solo '+who+'. Acá ves sus planillas.','');return loadPlanillas().then(()=>go('planilla'))}
+  toast('Esta planilla la completa solo '+who+'.','bad')}
 async function savePlanilla(btn){
+  if(PL.sec!==mySec())return toast(PL.sec==='Herrería'?'La planilla de Herrería la completa solo el herrero':'La planilla de Edilicio la completa solo el operario edilicio','bad');
   if(!PL.date)return toast('Poné la fecha','bad');
   const items=plItems();
-  const mats=[];for(const m of PL.mat.filter(m=>m.id)){const it=S.inv.find(i=>String(i.id)===String(m.id)),q=qIn(it,m.q);
-    if(!Number.isInteger(q)||q<=0)return toast('Revisá la cantidad de '+(it?.part_name||'material'),'bad');
-    const tot=PL.mat.filter(x=>x.id===m.id).reduce((s,x)=>s+qIn(it,x.q),0);if(it&&tot>Number(it.stock_quantity))return toast(`No hay stock suficiente de ${it.part_name} (hay ${fq(it,it.stock_quantity)})`,'bad');
+  const lines=plMatLines(),mats=[];for(const m of lines){const it=S.inv.find(i=>String(i.id)===String(m.id)),q=qIn(it,m.q);
+    if(!Number.isInteger(q)||q<=0)return toast('Revisá la cantidad de '+(it?.part_name||'material')+(m.key?' en '+plKeyLbl(m.key):''),'bad');
+    const tot=lines.filter(x=>x.id===m.id).reduce((s,x)=>s+qIn(it,x.q),0);if(it&&tot>Number(it.stock_quantity))return toast(`No hay stock suficiente de ${it.part_name} (hay ${fq(it,it.stock_quantity)})`,'bad');
     if(!mats.some(x=>x.id===m.id))mats.push({id:m.id,code:it?.part_code||'',name:it?.part_name||'',cant:tot,unit:it?.unit||null})}
   if(!items.length&&!mats.length)return toast('La planilla está vacía: cargá al menos una cantidad o una tarea','bad');
   if(!confirm(`¿Guardar la planilla del ${fmtD(PL.date)}?${mats.length?'\n\nSe descuentan del stock:\n'+mats.map(m=>`• ${m.unit==='cm'?fq(m,m.cant)+' de':m.cant+' ×'} ${m.name}`).join('\n'):''}`))return;
@@ -944,7 +982,8 @@ async function savePlanilla(btn){
     try{await api('/rest/v1/sector_logs',{method:'POST',prefer:'return=minimal',body:{user_id:myId(),sector:PL.sec,log_date:PL.date,items,materials:mats,notes:PL.notes.trim()||null}})}
     catch(e){return toast(/sector_logs|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.9 en Supabase.':'No se guardó: '+e.message,'bad')}
     const fails=[];const lbl=(PL.sec==='Herrería'?'Planilla Herrería ':'Planilla Edilicio ')+fmtD(PL.date);
-    for(const m of mats){try{await rpc('register_spare_part_movement',{p_part_id:m.id,p_movement_type:'retiro',p_quantity:m.cant,p_machine_code:null,p_machine_name:lbl,p_work_task_id:null,p_unit_cost:null,p_notes:lbl,p_original_movement_id:null})}catch(e){fails.push(m.name+': '+e.message)}}
+    for(const m of lines){const it=S.inv.find(i=>String(i.id)===String(m.id)),nt=m.key?lbl+' · '+plKeyLbl(m.key):lbl;
+      try{await rpc('register_spare_part_movement',{p_part_id:m.id,p_movement_type:'retiro',p_quantity:qIn(it,m.q),p_machine_code:null,p_machine_name:m.key?plKeyLbl(m.key).slice(0,120):lbl,p_work_task_id:null,p_unit_cost:null,p_notes:nt,p_original_movement_id:null})}catch(e){fails.push((it?.part_name||'')+': '+e.message)}}
     PL=plEmpty(PL.sec);plSave();S.plList=null;
     if(fails.length)alert('La planilla se guardó, pero NO se descontaron estos materiales:\n\n'+fails.join('\n')+'\n\nAvisale al supervisor.');
     else toast(mats.length?'Planilla guardada y materiales descontados':'Planilla guardada','good');
@@ -959,12 +998,12 @@ function plHist(){
   return `${isBoss()?`<div class="seg" style="margin-bottom:8px">${[['todos','Todas'],...STK.filter(x=>x.k).map(x=>[x.k,x.ic+' '+x.l])].map(([k,l])=>`<button class="${f===k?'on':''}" onclick="S.plF='${k}';render()">${l}</button>`).join('')}</div>
 <div class="line" style="margin-bottom:8px"><div class="muted small">${list.length} planilla${list.length===1?'':'s'}</div><button class="btn sec sm" onclick="plDownload(this)">⬇️ Excel</button></div>`:''}
 <div class="card">${list.map(p=>{const si=secInfo(p.sector);return `<details class="list-item"><summary><b>${fmtD(p.log_date)}</b> · ${si.ic} ${esc(si.l)}${isBoss()?' · '+esc(nameOf(p.user_id)):''}<div class="muted small">${esc(plSummary(p).slice(0,140))||'Sin tareas'}</div></summary>
-<table class="mini" style="margin-top:6px"><tr><td><b>Grupo</b></td><td><b>Tarea</b></td><td><b>Cant.</b></td></tr>${(p.items||[]).map(x=>`<tr><td>${esc(x.grupo)}</td><td>${esc(x.tarea)}</td><td>${x.cant??''}</td></tr>`).join('')}</table>
+<table class="mini" style="margin-top:6px"><tr><td><b>Grupo</b></td><td><b>Tarea</b></td><td><b>Cant.</b></td></tr>${(p.items||[]).map(x=>`<tr><td>${esc(x.grupo)}</td><td>${esc(x.tarea)}${x.repuestos?`<div class="muted small">🔩 ${esc(x.repuestos)}</div>`:''}</td><td>${x.cant??''}</td></tr>`).join('')}</table>
 ${(p.materials||[]).length?`<div class="small" style="margin-top:6px"><b>Materiales:</b> ${p.materials.map(m=>esc(m.unit==='cm'?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name)).join(', ')}</div>`:''}${p.notes?`<div class="muted small" style="margin-top:4px">${esc(p.notes)}</div>`:''}</details>`}).join('')||'<p class="muted">Todavía no hay planillas.</p>'}</div>`}
 function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Planillas de Herrería y Mantenimiento edilicio',sub,
-  head:['Fecha','Sector','Operario','Grupo','Tarea','Cantidad','Materiales usados','Observaciones'],w:[12,22,22,34,40,10,50,40],
+  head:['Fecha','Sector','Operario','Grupo','Tarea','Cantidad','Repuestos de esa tarea','Materiales usados (total)','Observaciones'],w:[12,22,22,34,40,10,44,50,40],
   rows:list.flatMap(p=>{const its=(p.items||[]).length?p.items:[{grupo:'',tarea:'',cant:null}],mat=(p.materials||[]).map(m=>m.unit==='cm'?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name).join(', ');
-    return its.map((x,k)=>[fmtD(p.log_date),secInfo(p.sector).l,nameOf(p.user_id),x.grupo,x.tarea,x.cant!=null?Number(x.cant):'',k?'':mat,k?'':(p.notes||'')])})}}
+    return its.map((x,k)=>[fmtD(p.log_date),secInfo(p.sector).l,nameOf(p.user_id),x.grupo,x.tarea,x.cant!=null?Number(x.cant):'',x.repuestos||'',k?'':mat,k?'':(p.notes||'')])})}}
 async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
   const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
 /* ===================== PEDIDOS DE REPUESTOS E INSUMOS ===================== */
