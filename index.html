@@ -147,7 +147,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.19';
+const VERSION='V12.20';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -739,7 +739,7 @@ function rsTarget(r,sec){ // {name,code,cm,desc}
   if(r.k==='fix'){const h=HER_REP[r.i];return h[2]?{name:h[0],code:h[1],cm:true,desc:h[0]}:{name:h[0],code:h[1]}}
   if(r.k==='hierro')return {name:'Hierro · '+r.car.trim(),code:'HER-H-'+slug(r.car),cm:true,desc:r.car.trim()};
   const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():'');return {name:n,code:'EDI-'+slug(n)}}
-function vRepSector(sec){
+function vRepSector(sec,inPl){
   const her=sec==='Herrería',si=secInfo(sec);
   if(!RS||RS.sec!==sec){RS=rsEmpty(sec);rsSave()}
   const mine=S.inv.filter(i=>partSec(i)===sec).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
@@ -754,7 +754,7 @@ function vRepSector(sec){
     if(r.k==='fix'){const h=HER_REP[r.i];return row(i,esc(h[0]),`<div style="flex:1"></div>${inp(i,'q',h[2]?'Metros':'Cant.','90px',1)}`)}
     if(r.k==='hierro'){n++;return row(i,'Hierro '+n,`<div style="flex:1">${inp(i,'car','Características (ej: caño cuadrado 40x40 1,6 mm)')}</div>${inp(i,'q','Metros','90px',1)}`)}
     return `<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px;margin-top:6px"><input list="ediMats" placeholder="Material" value="${esc(r.mat)}" oninput="RS.rows[${i}].mat=this.value;rsSave()"><input placeholder="Característica" value="${esc(r.car)}" oninput="RS.rows[${i}].car=this.value;rsSave()">${inp(i,'q','Cant.','',1)}</div>`}).join('');
-  return `${isBoss()?repTabs():''}<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>
+  return `${isBoss()&&!inPl?repTabs():''}${inPl?'':`<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>`}
 <div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Las planchuelas y los hierros van en metros (podés poner decimales: 1,5).':'Si el material ya existe con la misma característica, se suma a ese.'}</p>
 ${her?'':`<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px" class="muted small"><b>Material</b><b>Característica</b><b>Cantidad</b></div><datalist id="ediMats">${EDI_MATS.map(m=>`<option value="${m}">`).join('')}</datalist>`}
 ${rows}
@@ -762,8 +762,8 @@ ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.p
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
-<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<div class="card">${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div></div>`).join('')||'<p class="muted">Todavía no hay nada cargado.</p>'}</div>
-<p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="go('planilla');return false">planilla</a>.`}</p>
+<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<div class="card">${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b></div></div></div>`).join('')}${her?HER_REP.filter(h=>!mine.some(i=>String(i.part_name).trim().toLowerCase()===h[0].toLowerCase())).map(h=>`<div class="list-item"><div class="line"><div><div class="title">${esc(h[0])}</div><span class="badge b-urg">Sin cargar</span></div><div style="text-align:right"><b style="font-size:20px;color:#b42318">0${h[2]?' m':''}</b></div></div></div>`).join(''):''}${!mine.length&&!her?'<p class="muted">Todavía no hay nada cargado.</p>':''}</div>
+<p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="${inPl?"S.plTab='nueva';render()":`openSecPl('${esc(sec)}')`};return false">planilla del día</a>.`}</p>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir materiales</div><div class="muted small">Le avisa al supervisor</div></div><span class="muted">›</span></div></div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>ids.has(m.part_id)).slice(0,30).map(m=>{const it=S.inv.find(x=>x.id===m.part_id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(it?.part_name||'')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.notes?' · '+esc(m.notes):''}</div></div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${esc(fq(it,m.quantity))}</span></div></div>`}).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`}
 async function saveRS(btn){
@@ -931,15 +931,16 @@ const plSecs=()=>isBoss()?STK.filter(x=>x.k):STK.filter(x=>x.k&&x.k===mySec());
 function plStart(){if(!PL||!plSecs().some(x=>x.k===PL.sec)){const s=plSecs()[0];PL=s?plEmpty(s.k):null}return PL}
 const plQty=v=>{const n=Number(String(v).replace(',','.'));return Number.isFinite(n)&&n>0?n:0};
 function plCard(){const s=mySec();if(!s)return '';const i=secInfo(s);return `<div class="card" style="cursor:pointer;border:2px solid #f0c419;background:#fffbea" onclick="go('planilla')"><div class="line"><div><div class="title">${i.ic} Planilla de ${esc(i.l)}</div><div class="muted small">Cargá lo que hiciste hoy y los materiales usados (se descuentan de tu stock)</div></div><span class="muted">›</span></div></div>`}
-function plMatOptions(sec,sel){const mine=S.inv.filter(i=>partSec(i)===sec),gen=S.inv.filter(i=>!partSec(i));
+function plMatOptions(sec,sel){const mine=S.inv.filter(i=>partSec(i)===sec).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es')),gen=[];
   const o=i=>`<option value="${i.id}" ${String(sel)===String(i.id)?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_name)} (hay ${fq(i,i.stock_quantity)})</option>`;
-  return `<option value="">Elegí material…</option><optgroup label="${esc(secInfo(sec).ic+' Stock de '+secInfo(sec).l)}">${mine.map(o).join('')}</optgroup>${gen.length?`<optgroup label="🔩 Stock de Mantenimiento">${gen.map(o).join('')}</optgroup>`:''}`}
+  return `<option value="">${mine.length?'Elegí de tu stock…':'Sin stock cargado (pestaña 📦 Stock)'}</option><optgroup label="${esc(secInfo(sec).ic+' Stock de '+secInfo(sec).l)}">${mine.map(o).join('')}</optgroup>${gen.length?`<optgroup label="🔩 Stock de Mantenimiento">${gen.map(o).join('')}</optgroup>`:''}`}
 function vPlanilla(){
   if(!plSecs().length)return `<button class="btn ghost sm" onclick="go('mas')">← Más</button><h2>Planillas</h2><div class="info">Las planillas son para Herrería y Mantenimiento edilicio. Si sos de uno de esos sectores, pedile al supervisor que te cambie la especialidad en Usuarios.</div>`;
   const tab=S.plTab||(isBoss()?'historial':'nueva');
   const back=isBoss()&&!S.plLock;const head=`<button class="btn ghost sm" onclick="go('${back?'mas':'inicio'}')">← ${back?'Más':'Inicio'}</button><h2>${S.plLock?(S.plLock==='Herrería'?'⚒️ Registrar trabajo herrería':'🏢 Registrar trabajo edilicio'):'📝 Planillas de trabajo'}</h2>
-<div class="seg"><button class="${tab==='nueva'?'on':''}" onclick="S.plTab='nueva';render()">Nueva planilla</button><button class="${tab==='historial'?'on':''}" onclick="S.plTab='historial';loadPlanillas()">Historial</button></div>`;
+<div class="seg"><button class="${tab==='nueva'?'on':''}" onclick="S.plTab='nueva';render()">${S.plLock?'Planilla del día':'Nueva planilla'}</button><button class="${tab==='stock'?'on':''}" onclick="S.plTab='stock';render()">📦 Stock</button><button class="${tab==='historial'?'on':''}" onclick="S.plTab='historial';loadPlanillas()">Historial</button></div>`;
   if(tab==='historial')return head+plHist();
+  if(tab==='stock'){if(S.plLock&&(!PL||PL.sec!==S.plLock)){PL=plEmpty(S.plLock);plSave()}plStart();const pp=vRepSector(PL.sec,true).split(/(?=<h2>)/);return head+(pp.length>1?[pp[1],pp[0],...pp.slice(2)]:pp).join('')}
   if(S.plLock&&(!PL||PL.sec!==S.plLock)){PL=plEmpty(S.plLock);plSave()}
   plStart();const sec=PL.sec,si=secInfo(sec),her=sec==='Herrería';
   const qIn=(key,val)=>`<input type="number" min="0" step="1" inputmode="numeric" style="width:84px;text-align:center" value="${esc(val??'')}" oninput="PL.q['${key}']=this.value;plSave()">`;
@@ -955,7 +956,7 @@ ${PL.free.map((f,i)=>`<div class="partrow"><input placeholder="${her?'Ej: Repara
 ${her?`<h3 style="margin:16px 0 4px">🧰 Otros repuestos usados</h3><div class="muted small">Si usaste algo que no corresponde a una reparación de arriba.</div>`:`<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>`}
 ${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${uni(S.inv.find(x=>String(x.id)===String(m.id)))?'Metros':'Cant.'}" value="${esc(m.q)}" oninput="PL.mat[${i}].q=this.value;plSave()"><button onclick="PL.mat.splice(${i},1);if(!PL.mat.length)PL.mat.push({id:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.mat.push({id:'',q:''});plSave();render()">＋ Agregar material</button>
-${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en Repuestos → «📥 Cargar al stock».</div>`}
+${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en la pestaña <a href="#" onclick="S.plTab='stock';render();return false">📦 Stock</a>.</div>`}
 <label>Observaciones (opcional)</label><textarea style="min-height:64px" oninput="PL.notes=this.value;plSave()">${esc(PL.notes)}</textarea>
 ${PL.sec===mySec()?`<button class="btn block ok" style="margin-top:12px" onclick="savePlanilla(this)">💾 Guardar planilla</button>`:`<div class="info" style="margin-top:12px">👁 Vista de supervisor: así la ve ${PL.sec==='Herrería'?'Fabián':'Agustín'}. Solo él puede guardarla.</div>`}
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo cargado en la planilla?')){PL=plEmpty(PL.sec);plSave();render()}">Limpiar planilla</button></div>`}
