@@ -140,7 +140,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.15';
+const VERSION='V12.16';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -271,8 +271,8 @@ function render(){
   const logged=!!(session&&S.me&&S.me.approved===true);
   $('nav').classList.toggle('hidden',!logged);$('syncBtn').classList.toggle('hidden',!logged);
   $('who').textContent=logged?(nameOf(myId())+' · '+({supervisor:'Supervisor',jefe:'Jefe de mantenimiento',operario:'Operario'}[role()]||role())):'Mundo Facilitas';
-  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','planilla','precios'].includes(S.view))||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
-  const V={login:vLogin,signup:vSignup,pending:vPending,recovery:vRecovery,inicio:vInicio,tareas:vTareas,registrar:vRegistrar,repuestos:vRepuestos,mas:vMas,perfil:vPerfil,asignar:vAsignar,usuarios:vUsuarios,informes:vInformes,ayuda:vAyuda,maquinas:vMaquinas,maquina:vMaquina,emergencia:vEmergencia,pedidos:vPedidos,inventario:vInventario,preventivo:vPreventivo,calendario:vCalendario,plan:vPlan,planedit:vPlanEdit,maqedit:vMaqEdit,avisos:vAvisos,escanear:vEscanear,planilla:vPlanilla,precios:vPrecios};
+  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view||(b.dataset.v==='mas'&&['perfil','asignar','usuarios','informes','ayuda','maquinas','maquina','preventivo','calendario','plan','planedit','maqedit','avisos','planilla','precios'].includes(S.view))||(b.dataset.v==='tareas'&&S.view==='emergencia')||(b.dataset.v==='inicio'&&S.view==='novedad')||(b.dataset.v==='repuestos'&&['pedidos','inventario'].includes(S.view))));
+  const V={login:vLogin,signup:vSignup,pending:vPending,recovery:vRecovery,inicio:vInicio,tareas:vTareas,registrar:vRegistrar,repuestos:vRepuestos,mas:vMas,perfil:vPerfil,asignar:vAsignar,usuarios:vUsuarios,informes:vInformes,ayuda:vAyuda,maquinas:vMaquinas,maquina:vMaquina,emergencia:vEmergencia,pedidos:vPedidos,inventario:vInventario,preventivo:vPreventivo,calendario:vCalendario,plan:vPlan,planedit:vPlanEdit,maqedit:vMaqEdit,avisos:vAvisos,escanear:vEscanear,planilla:vPlanilla,precios:vPrecios,novedad:vNovedad};
   if(!logged&&!['login','signup','pending','recovery','ayuda'].includes(S.view))S.view='login';
   if(S.view!=='escanear'&&typeof stopScan==='function')stopScan();
   $('app').innerHTML=(V[S.view]||vInicio)();
@@ -371,12 +371,42 @@ ${(()=>{const hi=MACHINES.filter(m=>critOf(m.id)?.level==='ALTA');const ev=MACHI
 <div class="seg"><button class="${S.newsFilter==='todo'?'on':''}" onclick="S.newsFilter='todo';render()">Todo</button><button class="${S.newsFilter==='pend'?'on':''}" onclick="S.newsFilter='pend';render()">Pendientes y avisos</button></div>
 ${news.slice(0,60).map(partCard).join('')||'<div class="card muted">Todavía no hay novedades registradas.</div>'}`;
 }
-function partCard(p){return `<div class="card ${p.status==='pendiente'?'alta':p.status==='cierre'?'':'accent'}">
+function partCard(p){return `<div class="card ${p.status==='pendiente'?'alta':p.status==='cierre'?'':'accent'}" style="cursor:pointer" onclick="if(!event.target.closest('a,button'))openNov('${p.id}')">
 <div class="line"><div><div class="title">${esc(p.machine_label||'Cierre de turno')}</div><div class="muted small">${esc(nameOf(p.user_id))} · ${fmtDT(p.created_at)}</div></div>${badge(STATUS,p.status)}</div>
 ${p.status!=='cierre'||p.description!=='Cierre de turno'?`<p style="margin:8px 0 0;white-space:pre-wrap">${esc(p.description)}</p>`:''}
 ${p.spare_parts?`<p class="muted small" style="margin:6px 0 0">🔩 ${esc(p.spare_parts)}</p>`:''}
 ${p.photo_urls?.length?`<div class="thumbs">${p.photo_urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="Foto"></a>`).join('')}</div>`:''}
-${p.handover_notes?`<div class="note">➡️ Para el siguiente turno: ${esc(p.handover_notes)}</div>`:''}</div>`}
+${p.handover_notes?`<div class="note">➡️ Para el siguiente turno: ${esc(p.handover_notes)}</div>`:''}<div class="muted small" style="margin-top:6px;text-align:right">Ver detalle e historial ›</div></div>`}
+/* V12.16: detalle de una novedad + historial de trabajos (de la máquina, o del operario ese día si es cierre de turno) */
+let NH={key:'',list:null,err:''};
+function openNov(id){const p=(NH.list||[]).find(x=>x.id===id)||S.parts.find(x=>x.id===id);if(p)S.novCache=p;go('novedad',{novId:id})}
+function novOf(){return S.parts.find(x=>x.id===S.novId)||(NH.list||[]).find(x=>x.id===S.novId)||(S.novCache&&S.novCache.id===S.novId?S.novCache:null)}
+async function loadNovHist(p){const mach=p.machine_label&&p.status!=='cierre';
+  const key=mach?'m:'+p.machine_label:'u:'+p.user_id+':'+String(p.created_at).slice(0,10);if(NH.key===key)return;NH={key,list:null,err:''};
+  try{let q;if(mach)q='machine_label=eq.'+encodeURIComponent(p.machine_label);
+    else{const d0=new Date(p.created_at);d0.setHours(d0.getHours()-16);q='user_id=eq.'+p.user_id+'&created_at=gte.'+encodeURIComponent(d0.toISOString())+'&created_at=lte.'+encodeURIComponent(new Date(p.created_at).toISOString())}
+    NH.list=await api('/rest/v1/shift_parts?select=*&'+q+'&order=created_at.desc&limit=500')}catch(e){NH.err=e.message;NH.list=[]}
+  if(S.view==='novedad'&&NH.key===key)render()}
+function vNovedad(){const p=novOf();const back=`<button class="btn ghost sm" onclick="go('inicio')">← Inicio</button>`;
+  if(!p)return back+'<div class="card muted">Esta novedad ya no existe.</div>';
+  const mach=p.machine_label&&p.status!=='cierre';const m=mach?MACHINES.find(x=>x.id===machIdOf(p.machine_label)):null;
+  const t=p.work_task_id?S.tasks.find(x=>x.id===p.work_task_id):null;
+  setTimeout(()=>loadNovHist(p),0);
+  const hist=(NH.list||[]).filter(x=>x.id!==p.id&&(mach||x.status!=='cierre'));
+  return `${back}<h2>${mach?'Novedad de turno':'Cierre de turno'}</h2>
+<div class="card ${p.status==='pendiente'?'alta':p.status==='cierre'?'':'accent'}">
+<div class="line"><div><div class="title">${esc(p.machine_label||'Cierre de turno')}</div><div class="muted small">${esc(nameOf(p.user_id))} · ${fmtDT(p.created_at)}</div></div>${badge(STATUS,p.status)}</div>
+${p.status!=='cierre'||p.description!=='Cierre de turno'?`<p style="margin:8px 0 0;white-space:pre-wrap">${esc(p.description)}</p>`:''}
+${t&&t.started_at?`<p class="muted small" style="margin:6px 0 0">⏱ Tiempo trabajado: <b>${hhmm(taskSeconds(t))}</b>${t.description&&!t.via_qr?' · Tarea: '+esc(t.description.slice(0,80)):''}</p>`:''}
+${p.spare_parts?`<p class="muted small" style="margin:6px 0 0">🔩 ${esc(p.spare_parts)}</p>`:''}
+${p.photo_urls?.length?`<div class="thumbs">${p.photo_urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="Foto"></a>`).join('')}</div>`:''}
+${p.handover_notes?`<div class="note">➡️ Para el siguiente turno: ${esc(p.handover_notes)}</div>`:''}
+${isSup()||m?`<div class="actions" style="margin-top:10px">${m?`<button class="btn sec sm" onclick="go('maquina',{mach:'${esc(m.id)}'})">🏭 Ficha de la máquina</button>`:''}${isSup()?`<button class="btn ghost sm" style="color:#b42318" onclick="delNov(this,'${p.id}')">🗑 Borrar novedad</button>`:''}</div>`:''}</div>
+<h3>${mach?'📜 Historial de trabajos en esta máquina':'📜 Trabajos de '+esc(nameOf(p.user_id))+' en ese turno'}${NH.list?` (${hist.length})`:''}</h3>
+${NH.list===null?'<div class="card muted">Cargando historial…</div>':NH.err?`<div class="err">No se pudo cargar el historial: ${esc(NH.err)}</div>`:hist.map(partCard).join('')||'<div class="card muted">No hay otros trabajos registrados.</div>'}`}
+async function delNov(btn,id){const p=novOf();if(!p)return;
+  if(!confirm('¿Borrar esta novedad de turno?\n"'+String(p.machine_label||'Cierre de turno')+' · '+String(p.description||'').slice(0,80)+'"\n\nDeja de salir en Inicio, en el historial y en los informes. No se puede deshacer.\n(El stock de repuestos no cambia.)'))return;
+  await busy(btn,async()=>{try{await rpc('delete_shift_part',{p_id:id});S.parts=S.parts.filter(x=>x.id!==id);if(NH.list)NH.list=NH.list.filter(x=>x.id!==id);NH.key='';toast('Novedad borrada','good');go('inicio')}catch(e){toast(v122Msg(e),'bad')}})}
 
 /* ===================== TAREAS ===================== */
 function vTareas(){
