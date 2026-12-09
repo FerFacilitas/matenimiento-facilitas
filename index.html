@@ -147,7 +147,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.22';
+const VERSION='V12.23';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -752,7 +752,8 @@ function rsTarget(r,sec){ // {name,code,cm,desc}
   const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():'');return {name:n,code:'EDI-'+slug(n)}}
 function vRepSector(sec,inPl){
   const her=sec==='Herrería',si=secInfo(sec);
-  if(!RS||RS.sec!==sec){RS=rsEmpty(sec);rsSave()}
+  /* V12.23: si la lista guardada en el celular no coincide con la actual (p. ej. cambió la planchuela), se rehace */
+  if(!RS||RS.sec!==sec||!Array.isArray(RS.rows)||(her&&(RS.rows.some(r=>r.k==='fix'&&!HER_REP[r.i])||RS.rows.filter(r=>r.k==='fix').length!==HER_REP.length))){RS=rsEmpty(sec);rsSave()}
   const mine=S.inv.filter(i=>partSec(i)===sec).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
   const low=i=>Number(i.stock_quantity)<=Number(i.minimum_stock);
   const ids=new Set(mine.map(i=>i.id));
