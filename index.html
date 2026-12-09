@@ -147,7 +147,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 <script>
 'use strict';
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.24';
+const VERSION='V12.25';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -449,7 +449,7 @@ function taskCard(t){
   const own=t.assigned_to===myId(),helper=isHelper(t),paused=!!t.paused_at,overdue=t.due_date&&t.status!=='terminado'&&t.due_date<today();
   const canHelp=own||isBoss(),hs=helpersOf(t.id);
   let btns='';
-  if(own){if(t.status==='pendiente')btns=`<button class="btn block" style="min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='task:${t.id}';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button><button class="btn ghost sm" onclick="startTask(this,'${t.id}')">▶ Empezar sin QR</button>`;
+  if(own){if(t.status==='pendiente')btns=`<button class="btn block" style="min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="startWork(this,'${t.id}')">▶ EMPEZAR TRABAJO</button>${mySec()?'':`<button class="btn ghost sm" onclick="S.scanFor='task:${t.id}';go('escanear')">📷 Empezar escaneando el QR</button>`}`;
     else if(t.status==='en_proceso')btns=(paused?`<button class="btn sm" onclick="taskAct(this,'${t.id}','reanudar')">▶ Reanudar</button>`:`<button class="btn ghost sm" onclick="taskAct(this,'${t.id}','pausar')">⏸ Pausar</button>`)+`<button class="btn sm" style="background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 Guardar y finalizar tarea</button>`;
     else btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`}
   else if(helper&&t.status!=='pendiente')btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`;
@@ -565,13 +565,21 @@ const startBtn=()=>`<button class="btn block" style="min-height:64px;font-size:1
 function workBanner(){if(S.view==='registrar')return '';const aw=activeWork();
   return aw.length?aw.map(t=>`<div class="card" style="border:3px solid #f0c419;background:#fffbea"><div class="title">⏱ Trabajando en ${esc(t.machine_label||'—')}</div><div class="muted small">${t.via_qr?'Iniciado con QR':esc(t.description.slice(0,70))} · desde ${fmtDT(t.started_at)} · <b>${hhmm(taskSeconds(t))}</b>${t.paused_at?' · en pausa':''}</div>
 <button class="btn block" style="margin-top:10px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 GUARDAR Y FINALIZAR TAREA</button></div>`).join(''):startBtn()}
-function openWork(id){if(D.taskId!==id)startDraftFromTask(id);else go('registrar');D.status='terminado';saveDraft();render()}
+function openWork(id){if(mySec())return plFromTask(id);if(D.taskId!==id)startDraftFromTask(id);else go('registrar');D.status='terminado';saveDraft();render()}
 async function startQrWorkBtn(btn,code){const m=MACHINES.find(x=>x.id===code);if(!m)return;await busy(btn,()=>startQrWork(m))}
 async function startQrWork(m){const label=machineLabel(m);
   try{const id=await rpc('start_qr_work',{p_machine_label:label});await refresh();
     const t=S.tasks.find(x=>x.id===id);D={...(D.taskId===id?D:emptyDraft()),taskId:id,machine:label,other:'',status:'terminado'};saveDraft();
     toast(`▶ Trabajo iniciado en ${m.id}. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.`,'good');go('registrar')}
   catch(e){if(/start_qr_work|schema cache/i.test(e.message)){D.machine=label;D.other='';saveDraft();toast('Falta correr el SQL de la V12.12: se completó solo la máquina.','bad');return go('registrar')}toast(e.message,'bad');go('registrar')}}
+/* V12.25: EMPEZAR TRABAJO desde una tarea asignada: abre Registrar trabajo operario, o la planilla de Herrería / Edilicio */
+async function startWork(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
+  await busy(btn,async()=>{try{if(t.status==='pendiente'){const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}}catch(e){return toast(e.message,'bad')}
+    if(mySec())return plFromTask(id);
+    startDraftFromTask(id);D.status='terminado';saveDraft();toast('▶ Empezaste la tarea. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.','good');render()})}
+function plFromTask(id){const t=S.tasks.find(x=>x.id===id),sec=mySec();if(!t||!sec)return;if(!PL||PL.sec!==sec)PL=plEmpty(sec);
+  if(!PL.free.some(f=>f.task===id)){const txt=String(t.description||'').slice(0,120)+(t.machine_label?' · '+t.machine_label.split(' · ')[0]:''),e=PL.free.find(f=>!String(f.t||'').trim());if(e){e.t=txt;e.q=e.q||'1';e.task=id}else PL.free.push({t:txt,q:'1',task:id})}
+  plSave();S.plTab='nueva';toast('▶ Empezaste la tarea. Anotá lo que hiciste en tu planilla: al guardarla, la tarea se finaliza.','good');go('planilla',{plLock:sec})}
 async function startTask(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
   if(btn&&!confirm(`¿Empezar «${t.description.slice(0,60)}» sin escanear el QR?`))return;
   const run=async()=>{try{if(t.status==='pendiente'){const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}
@@ -965,7 +973,7 @@ ${PL.sec!==mySec()?`<div class="info" style="margin-bottom:8px">👁 Estás vien
 <label>Fecha</label><input type="date" value="${esc(PL.date)}" max="${today()}" onchange="PL.date=this.value;plSave()">
 ${her?`<div class="muted small" style="margin-top:8px">Anotá la cantidad de cada reparación que hiciste hoy y, debajo, los repuestos que usaste en ella (se descuentan solos del stock).</div>`+PL_HER.map(g=>`<h3 style="margin:16px 0 4px">${g.g}- ${esc(g.t)}</h3>${g.it.map((x,j)=>`<div class="list-item" style="padding:6px 0"><div class="line"><div><b>${esc(x)}</b></div>${qIn(g.g+(j+1),PL.q[g.g+(j+1)])}</div>${plRepRows(g.g+(j+1),sec)}</div>`).join('')}`).join(''):''}
 <h3 style="margin:16px 0 4px">${her?'F- Otras tareas':'Tareas'}</h3>
-<div class="muted small">Escribí la tarea y la cantidad.</div>
+<div class="muted small">Escribí la tarea y la cantidad.</div>${PL.free.some(f=>f.task)?'<div class="info" style="margin-top:6px">🔗 Hay una tarea asignada en la lista: al guardar la planilla, esa tarea queda finalizada.</div>':''}
 ${PL.free.map((f,i)=>`<div class="partrow"><input placeholder="${her?'Ej: Reparar portón, soldar baranda…':'Ej: Pintar pared depósito, cambiar cortina baño…'}" value="${esc(f.t)}" oninput="PL.free[${i}].t=this.value;plSave()"><input type="number" min="0" step="1" inputmode="numeric" placeholder="Cant." value="${esc(f.q)}" oninput="PL.free[${i}].q=this.value;plSave()"><button onclick="PL.free.splice(${i},1);if(!PL.free.length)PL.free.push({t:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>${her?`<textarea style="margin:4px 0 6px;min-height:44px" maxlength="1000" placeholder="📝 Descripción del trabajo (opcional)" oninput="PL.free[${i}].d=this.value;plSave()">${esc(f.d||'')}</textarea>`:''}`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.free.push({t:'',q:''});plSave();render()">＋ Agregar tarea</button>
 ${her?`<h3 style="margin:16px 0 4px">🧰 Otros repuestos usados</h3><div class="muted small">Si usaste algo que no corresponde a una reparación de arriba.</div>`:`<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>`}
@@ -1002,6 +1010,8 @@ async function savePlanilla(btn){
     const fails=[];const lbl=(PL.sec==='Herrería'?'Planilla Herrería ':'Planilla Edilicio ')+fmtD(PL.date);
     for(const m of lines){const it=S.inv.find(i=>String(i.id)===String(m.id)),nt=m.key?lbl+' · '+plKeyLbl(m.key):lbl;
       try{await rpc('register_spare_part_movement',{p_part_id:m.id,p_movement_type:'retiro',p_quantity:qIn(it,m.q),p_machine_code:null,p_machine_name:m.key?plKeyLbl(m.key).slice(0,120):lbl,p_work_task_id:null,p_unit_cost:null,p_notes:nt,p_original_movement_id:null})}catch(e){fails.push((it?.part_name||'')+': '+e.message)}}
+    const tf=[];for(const tid of [...new Set(PL.free.filter(f=>f.task&&String(f.t||'').trim()).map(f=>f.task))]){const lt=S.tasks.find(x=>x.id===tid);if(lt&&lt.status==='en_proceso'&&lt.assigned_to===myId()){try{if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:tid,p_action:'reanudar'});await rpc('maintenance_task_action',{p_task_id:tid,p_action:'finalizar'})}catch(e){tf.push(String(lt.description).slice(0,50)+': '+e.message)}}}
+    if(tf.length)alert('La planilla se guardó, pero no se pudo finalizar la tarea:\n\n'+tf.join('\n')+'\n\nFinalizala desde Tareas o avisale al supervisor.');
     PL=plEmpty(PL.sec);plSave();S.plList=null;
     if(fails.length)alert('La planilla se guardó, pero NO se descontaron estos materiales:\n\n'+fails.join('\n')+'\n\nAvisale al supervisor.');
     else toast(mats.length?'Planilla guardada y materiales descontados':'Planilla guardada','good');
