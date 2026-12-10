@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.26';
+const VERSION='V12.27';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -255,27 +255,47 @@ const isMine=t=>t.assigned_to===myId()||isHelper(t);
 const REQST={pendiente:['Pendiente','b-pend'],pedido:['Pedido','b-proc'],recibido:['Recibido','b-ok'],rechazado:['Rechazado','b-urg']};
 
 async function loadMe(){const r=await api('/rest/v1/profiles?id=eq.'+myId()+'&select=*');S.me=r[0]||null;return S.me}
+/* V12.27: cada uno baja solo lo que usa, y todo en paralelo (antes eran 6 esperas seguidas y todo el historial para todos).
+   Supervisor y jefe: todo. Operarios: sus tareas abiertas y las del último mes, el stock general y lo necesario.
+   Herrería y Edilicio: solo lo suyo (sus tareas, su stock y sus movimientos). */
+const ok_=p=>p.then(v=>({v}),e=>({e}));
+async function refreshInv(){const sec=mySec(),boss=isBoss();
+  S.inv=await api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null'+(boss?'':sec?'&stock_sector=eq.'+encodeURIComponent(sec):'&stock_sector=is.null')+'&order=part_code.asc&limit=2000')}
 async function refresh(manual){
   if(!session)return;
   const b=$('syncBtn');if(manual)b.textContent='…';
   try{
-    const [profiles,tasks,parts,inv,moves]=await Promise.all([
-      api('/rest/v1/profiles?select=id,first_name,last_name,specialty,role,approved,shift_start,shift_end&order=first_name.asc'),
-      api('/rest/v1/work_tasks?select=*&order=created_at.desc&limit=400'),
-      api('/rest/v1/shift_parts?select=*&order=created_at.desc&limit=150'),
-      api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null&order=part_code.asc&limit=2000'),
-      api('/rest/v1/spare_parts_movements?select=*&order=created_at.desc&limit=300')]);
-    Object.assign(S,{profiles,tasks,parts,inv,moves,loaded:true});
-    try{const cr=await api('/rest/v1/machine_criticality?select=*');S.crit=Object.fromEntries(cr.map(r=>[r.machine_code,r]));S.critMissing=false}
-    catch(e){S.critMissing=true}
-    try{const [pm,hi]=await Promise.all([api('/rest/v1/spare_part_machines?select=part_id,machine_code&limit=20000'),loadHist(true)]);
-      const o={};pm.forEach(r=>(o[r.part_id]??=[]).push(r.machine_code));S.partMach=o;S.hist=hi;S.v124Missing=false}
-    catch(e){S.v124Missing=true}
-    if(isBoss()){try{S.backlog=await api('/rest/v1/task_backlog?select=*&order=created_at.asc&limit=500');S.blMissing=false}catch(e){S.backlog=[];S.blMissing=true}}
-    try{const [h,r]=await Promise.all([api('/rest/v1/work_task_helpers?select=*&order=created_at.asc&limit=3000'),api('/rest/v1/part_requests?select=*&order=created_at.desc&limit=300')]);S.helpers=h;S.reqs=r;S.v11Missing=false}
-    catch(e){S.v11Missing=true}
-    await loadV12();if(manual)S.pmOrders={};
-    S.me=profiles.find(p=>p.id===myId())||S.me;
+    if(!S.me)await loadMe();
+    const me=myId(),boss=isBoss(),sec=boss?'':mySec(),since=new Date(Date.now()-31*864e5).toISOString(),wk=new Date(Date.now()-7*864e5).toISOString();
+    const Q={
+      profiles:api('/rest/v1/profiles?select=id,first_name,last_name,specialty,role,approved,shift_start,shift_end&order=first_name.asc'),
+      tasks:api('/rest/v1/work_tasks?select=*'+(boss?'':`&assigned_to=eq.${me}&or=(status.neq.terminado,created_at.gte.${since.slice(0,10)})`)+'&order=created_at.desc&limit='+(boss?400:150)),
+      parts:api('/rest/v1/shift_parts?select=*'+(boss?'':sec?`&user_id=eq.${me}&created_at=gte.${since}`:`&created_at=gte.${wk}`)+'&order=created_at.desc&limit='+(boss?150:60)),
+      inv:api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null'+(boss?'':sec?'&stock_sector=eq.'+encodeURIComponent(sec):'&stock_sector=is.null')+'&order=part_code.asc&limit=2000'),
+      moves:api('/rest/v1/spare_parts_movements?select=*'+(boss?'':sec?'':`&performed_by=eq.${me}`)+'&order=created_at.desc&limit='+(boss?300:sec?200:100)),
+      crit:sec?null:ok_(api('/rest/v1/machine_criticality?select=*')),
+      pm:sec?null:ok_(api('/rest/v1/spare_part_machines?select=part_id,machine_code&limit=20000')),
+      hist:sec?null:ok_(boss?loadHist(true):api('/rest/v1/machine_history?select=*&order=event_date.desc.nullslast,created_at.desc&limit=500')),
+      backlog:boss?ok_(api('/rest/v1/task_backlog?select=*&order=created_at.asc&limit=500')):null,
+      helpers:ok_(api('/rest/v1/work_task_helpers?select=*'+(boss?'':`&user_id=eq.${me}`)+'&order=created_at.asc&limit='+(boss?3000:200))),
+      reqs:ok_(api('/rest/v1/part_requests?select=*'+(boss?'':`&requested_by=eq.${me}`)+'&order=created_at.desc&limit='+(boss?300:60))),
+      v12:loadV12()};
+    const K=Object.keys(Q),R=Object.fromEntries((await Promise.all(K.map(k=>Q[k]))).map((v,i)=>[K[i],v]));
+    let {profiles,tasks,parts,inv,moves}=R;
+    if(sec){const ids=new Set(inv.map(i=>i.id));moves=moves.filter(m=>ids.has(m.part_id)||m.performed_by===me)}
+    if(R.crit){if(R.crit.e)S.critMissing=true;else{S.crit=Object.fromEntries(R.crit.v.map(r=>[r.machine_code,r]));S.critMissing=false}}
+    if(R.pm&&R.hist){if(R.pm.e||R.hist.e)S.v124Missing=true;else{const o={};R.pm.v.forEach(r=>(o[r.part_id]??=[]).push(r.machine_code));S.partMach=o;S.hist=R.hist.v;S.v124Missing=false}}
+    if(R.backlog){S.backlog=R.backlog.e?[]:R.backlog.v;S.blMissing=!!R.backlog.e}
+    if(R.helpers.e||R.reqs.e)S.v11Missing=true;
+    else{let hp=R.helpers.v;S.reqs=R.reqs.v;S.v11Missing=false;
+      if(!boss){/* tareas donde ayudo + quiénes ayudan en las mías */
+        const extra=[...new Set(hp.map(x=>x.task_id))].filter(id=>!tasks.some(t=>t.id===id)).slice(0,60);
+        const [et,oh]=await Promise.all([extra.length?api('/rest/v1/work_tasks?select=*&id=in.('+extra.join(',')+')&or=(status.neq.terminado,created_at.gte.'+since.slice(0,10)+')'):[],
+          tasks.length?api('/rest/v1/work_task_helpers?select=*&task_id=in.('+tasks.slice(0,150).map(t=>t.id).join(',')+')'):[]]).catch(()=>[[],[]]);
+        tasks=[...tasks,...et].sort((a,b)=>a.created_at<b.created_at?1:-1);const seen=new Set(hp.map(x=>x.task_id+'|'+x.user_id));oh.forEach(x=>{if(!seen.has(x.task_id+'|'+x.user_id))hp.push(x)})}
+      S.helpers=hp}
+    Object.assign(S,{profiles,tasks,parts,inv,moves,loaded:true});if(manual)S.pmOrders={};
+    S.me=profiles.find(p=>p.id===me)||S.me;
     if(manual)toast('Datos actualizados','good');
     if(['inicio','tareas','maquinas','maquina','usuarios','pedidos','inventario','plan','avisos','calendario','preventivo'].includes(S.view)||manual)render();
   }catch(e){toast('No se pudo actualizar: '+e.message,'bad')}
@@ -814,7 +834,7 @@ async function saveRS(btn){
       /* V12.22: si el código quedó ocupado por un ítem borrado, se prueba con -2, -3… */
       for(;;){try{await rpc('add_spare_part',{p_part_code:code,p_part_name:t.name,p_minimum_stock:0,p_initial_quantity:t.qty,p_storage_location:null,p_machine_code:null,p_machine_name:null});break}
         catch(e){if(/ya existe/i.test(e.message)&&k<40){code=t.code+'-'+(k++);continue}throw e}}
-      await refresh();it=S.inv.find(i=>String(i.part_code).toLowerCase()===code.toLowerCase());if(!it)throw Error('no se encontró después de crearlo');
+      await refreshInv();it=S.inv.find(i=>String(i.part_code).toLowerCase()===code.toLowerCase());if(!it)throw Error('no se encontró después de crearlo');
       try{await setPartMachines(it.id,[GEN])}catch{}
       await setPartSector(it.id,sec);
       if(t.cm)await rpc('set_spare_part_unit',{p_part_id:String(it.id),p_unit:'cm',p_description:t.desc});
@@ -863,7 +883,7 @@ async function saveIngreso(btn){
     if(it){await rpc('register_spare_part_movement',{p_part_id:it.id,p_movement_type:'entrada',p_quantity:qty,p_machine_code:null,p_machine_name:null,p_work_task_id:null,p_unit_cost:isBoss()&&IN.cost!==''?Number(IN.cost):null,p_notes:IN.notes.trim()||null,p_original_movement_id:null})}
     else{const m=codes[0]!==GEN?MACHINES.find(x=>x.id===codes[0]):null;
       await rpc('add_spare_part',{p_part_code:IN.code.trim(),p_part_name:IN.name.trim(),p_minimum_stock:cm?qIn(CM,IN.min||0):Number(IN.min||0),p_initial_quantity:qty,p_storage_location:IN.loc.trim()||null,p_machine_code:m?.id||null,p_machine_name:m?.name||null});
-      await refresh();it=S.inv.find(i=>String(i.part_code).toLowerCase()===IN.code.trim().toLowerCase());
+      await refreshInv();it=S.inv.find(i=>String(i.part_code).toLowerCase()===IN.code.trim().toLowerCase());
       if(it&&!S.v124Missing){try{await setPartMachines(it.id,codes)}catch(e){warn=' No se guardaron las máquinas: '+v124Msg(e)}}
       const sec=IN.sec??mySec();if(it&&sec){try{await setPartSector(it.id,sec)}catch(e){warn+=' No se asignó al stock de '+secInfo(sec).l+': '+v128Msg(e)}}
       if(it&&IN.cano){try{await rpc('set_spare_part_unit',{p_part_id:String(it.id),p_unit:'cm',p_description:`${IN.ctipo} · ${IN.cmed.trim()} · ${IN.cesp.trim()} mm`});it.unit='cm'}catch(e){warn+=' No se marcó en metros: '+(/set_spare_part_unit|schema cache/i.test(e.message)?'falta el SQL de la V12.10.':e.message)}}}
@@ -1388,9 +1408,9 @@ async function loadV12(){
     const [ma,pl,cal,no,ord]=await Promise.all([
       api('/rest/v1/machines?select=*&order=code.asc&limit=2000'),
       isSup()?api('/rest/v1/pm_plan?select=*&order=machine_code.asc,created_at.asc&limit=5000'):Promise.resolve([]),
-      api(`/rest/v1/prod_calendar?select=*&day=gte.${from}&day=lte.${to}&limit=2000`),
-      api('/rest/v1/team_notices?select=*&order=created_at.desc&limit=60'),
-      api(`/rest/v1/pm_orders?select=*&planned_date=gte.${addDays(today(),-14)}&planned_date=lte.${addDays(today(),45)}&order=planned_date.asc&limit=3000`)]);
+      isBoss()?api(`/rest/v1/prod_calendar?select=*&day=gte.${from}&day=lte.${to}&limit=2000`):Promise.resolve([]),
+      api('/rest/v1/team_notices?select=*&order=created_at.desc&limit='+(isBoss()?60:40)),
+      isBoss()?api(`/rest/v1/pm_orders?select=*&planned_date=gte.${addDays(today(),-14)}&planned_date=lte.${addDays(today(),45)}&order=planned_date.asc&limit=3000`):Promise.resolve([])]);
     S.machinesAll=ma;if(ma.length)MACHINES=ma.filter(m=>m.active).map(m=>({id:m.code,name:m.name,sector:m.sector||'',location:m.location||'',type:m.equipment_type||'',brand:m.brand_model||'',notes:m.notes||''}));
     S.plan=pl;S.cal=Object.fromEntries(cal.map(c=>[c.day,c]));S.notices=no;S.ordersNear=ord;S.v12Missing=false;
   }catch(e){S.v12Missing=true}
