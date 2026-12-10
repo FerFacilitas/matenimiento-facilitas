@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.27';
+const VERSION='V12.28';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -272,7 +272,7 @@ async function refresh(manual){
       tasks:api('/rest/v1/work_tasks?select=*'+(boss?'':`&assigned_to=eq.${me}&or=(status.neq.terminado,created_at.gte.${since.slice(0,10)})`)+'&order=created_at.desc&limit='+(boss?400:150)),
       parts:api('/rest/v1/shift_parts?select=*'+(boss?'':sec?`&user_id=eq.${me}&created_at=gte.${since}`:`&created_at=gte.${wk}`)+'&order=created_at.desc&limit='+(boss?150:60)),
       inv:api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null'+(boss?'':sec?'&stock_sector=eq.'+encodeURIComponent(sec):'&stock_sector=is.null')+'&order=part_code.asc&limit=2000'),
-      moves:api('/rest/v1/spare_parts_movements?select=*'+(boss?'':sec?'':`&performed_by=eq.${me}`)+'&order=created_at.desc&limit='+(boss?300:sec?200:100)),
+      moves:api('/rest/v1/spare_parts_movements?select=*&order=created_at.desc&limit='+(boss?300:sec?200:300)),
       crit:sec?null:ok_(api('/rest/v1/machine_criticality?select=*')),
       pm:sec?null:ok_(api('/rest/v1/spare_part_machines?select=part_id,machine_code&limit=20000')),
       hist:sec?null:ok_(boss?loadHist(true):api('/rest/v1/machine_history?select=*&order=event_date.desc.nullslast,created_at.desc&limit=500')),
@@ -282,7 +282,8 @@ async function refresh(manual){
       v12:loadV12()};
     const K=Object.keys(Q),R=Object.fromEntries((await Promise.all(K.map(k=>Q[k]))).map((v,i)=>[K[i],v]));
     let {profiles,tasks,parts,inv,moves}=R;
-    if(sec){const ids=new Set(inv.map(i=>i.id));moves=moves.filter(m=>ids.has(m.part_id)||m.performed_by===me)}
+    /* V12.28: cada uno ve los movimientos de todos, pero solo de los repuestos que le corresponden (operarios: Mantenimiento; herrero/edilicio: su sector) */
+    if(!boss){const ids=new Set(inv.map(i=>i.id));moves=moves.filter(m=>ids.has(m.part_id)||m.performed_by===me)}
     if(R.crit){if(R.crit.e)S.critMissing=true;else{S.crit=Object.fromEntries(R.crit.v.map(r=>[r.machine_code,r]));S.critMissing=false}}
     if(R.pm&&R.hist){if(R.pm.e||R.hist.e)S.v124Missing=true;else{const o={};R.pm.v.forEach(r=>(o[r.part_id]??=[]).push(r.machine_code));S.partMach=o;S.hist=R.hist.v;S.v124Missing=false}}
     if(R.backlog){S.backlog=R.backlog.e?[]:R.backlog.v;S.blMissing=!!R.backlog.e}
