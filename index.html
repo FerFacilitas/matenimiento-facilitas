@@ -146,8 +146,10 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 </nav>
 <script>
 'use strict';
+/* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
+addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.25';
+const VERSION='V12.26';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -216,7 +218,11 @@ async function raw(path,{method='GET',body,auth=true,prefer}={}){
   const h={apikey:SB_KEY,'Content-Type':'application/json'};
   if(auth&&session)h.Authorization='Bearer '+session.access_token;
   if(prefer)h.Prefer=prefer;
-  const r=await fetch(SB_URL+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});
+  /* V12.26: si la señal es mala, no queda colgado para siempre: corta y avisa */
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),method==='GET'?20000:30000);let r;
+  try{r=await fetch(SB_URL+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),signal:ac.signal})}
+  catch(e){const er=new Error(e.name==='AbortError'?'Internet muy lento o sin señal: no se pudo confirmar. Revisá el wifi o los datos y probá de nuevo.':(navigator.onLine?'No se pudo conectar con el servidor. Probá de nuevo.':'Sin conexión a internet. No se guardó nada.'));er.status=0;throw er}
+  finally{clearTimeout(tm)}
   let out=await r.text();try{out=out?JSON.parse(out):null}catch{}
   if(!r.ok){const e=new Error(out?.message||out?.msg||out?.error_description||out?.error||('Error '+r.status));e.status=r.status;throw e}
   return out;
@@ -628,7 +634,9 @@ async function shrinkPhoto(file){const img=await loadImg(file);const k=Math.min(
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
 async function uploadPhoto(blob){if(session.expires_at*1000-Date.now()<90000)await refreshToken();
   const path=`${myId()}/${today()}/${uid()}.jpg`;
-  const r=await fetch(`${SB_URL}/storage/v1/object/${PHOTO_BUCKET}/${path}`,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'image/jpeg','x-upsert':'false'},body:blob});
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),60000);let r;
+  try{r=await fetch(`${SB_URL}/storage/v1/object/${PHOTO_BUCKET}/${path}`,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'image/jpeg','x-upsert':'false'},body:blob,signal:ac.signal})}
+  catch(e){throw Error(e.name==='AbortError'?'la foto tardó demasiado (señal lenta). Probá de nuevo.':'sin conexión')}finally{clearTimeout(tm)}
   if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(/bucket/i.test(j.message||'')?'Falta instalar el SQL de la V11 (carpeta de fotos).':(j.message||j.error||('Error '+r.status)))}
   return `${SB_URL}/storage/v1/object/public/${PHOTO_BUCKET}/${path}`}
 async function addPhotos(input){const files=[...input.files].slice(0,MAX_PHOTOS-D.photos.length);input.value='';if(!files.length)return;
@@ -653,6 +661,8 @@ async function saveWork(btn){
   const m=MACHINES.find(x=>machineLabel(x)===label);
   const partsText=parts.map(p=>{const it=S.inv.find(i=>i.id===p.id);return `${it?.part_code||''} ${it?.part_name||''} x${p.qty}`.trim()}).join('; ');
   await busy(btn,async()=>{
+    /* V12.26: si hay una tarea mía en curso en esta máquina (p. ej. iniciada con QR), el registro se vincula solo y la tarea se finaliza */
+    if(!D.taskId||!S.tasks.some(t=>t.id===D.taskId)){const ct=S.tasks.find(t=>t.assigned_to===myId()&&t.status==='en_proceso'&&t.machine_label===label);if(ct)D.taskId=ct.id}
     const hl=[...new Set(D.helpers||[])],hTask=D.taskId&&S.tasks.some(t=>t.id===D.taskId)?D.taskId:'';
     const body={user_id:myId(),machine_label:label,description:desc+(hl.length&&!hTask?'\n👥 Con: '+hl.map(nameOf).join(', '):''),status:D.status,spare_parts:partsText,handover_notes:D.next.trim()};
     if(!S.v11Missing){body.photo_urls=D.photos;body.work_task_id=D.taskId||null}
@@ -669,7 +679,7 @@ async function saveWork(btn){
       if(keepStatus==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'reanudar'});const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}}catch(e){}}
     if(fails.length)alert('El trabajo se guardó, pero esto NO se pudo registrar:\n\n'+fails.join('\n')+'\n\nRevisalo o avisá al jefe.');
     else toast((parts.length?'Trabajo guardado y repuestos descontados':'Trabajo guardado')+tmsg,'good');
-    await refresh();go('inicio');
+    go('inicio');refresh();
   });
 }
 async function closeShift(btn){
