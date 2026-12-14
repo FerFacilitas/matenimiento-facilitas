@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.28';
+const VERSION='V12.29';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -318,6 +318,7 @@ function render(){
   if(S.view!=='escanear'&&typeof stopScan==='function')stopScan();
   $('app').innerHTML=(V[S.view]||vInicio)();
   afterRender[S.view]?.();
+  try{machSearch()}catch(e){}
 }
 const afterRender={};
 
@@ -451,24 +452,27 @@ async function delNov(btn,id){const p=novOf();if(!p)return;
   await busy(btn,async()=>{try{await rpc('delete_shift_part',{p_id:id});S.parts=S.parts.filter(x=>x.id!==id);if(NH.list)NH.list=NH.list.filter(x=>x.id!==id);NH.key='';toast('Novedad borrada','good');go('inicio')}catch(e){toast(v122Msg(e),'bad')}})}
 
 /* ===================== TAREAS ===================== */
+/* V12.29: las terminadas salen de esta pantalla cuando se manda el informe diario (corte de las 9); quedan en el Excel */
+function lastReportCut(){const d=new Date();d.setHours(9,0,0,0);if(new Date()<d)d.setDate(d.getDate()-1);return d}
 function vTareas(){
   let list=S.tasks;if(S.taskFilter==='mias')list=list.filter(isMine);
-  if(S.taskStatus==='activas')list=list.filter(t=>t.status!=='terminado');else list=list.filter(t=>t.status==='terminado');
+  if(S.taskStatus==='activas')list=list.filter(t=>t.status!=='terminado');else list=list.filter(t=>t.status==='terminado'&&!(t.finished_at&&new Date(t.finished_at)<lastReportCut()));
   const order={urgente:0,alta:1,normal:2};
   if(S.taskStatus==='activas')list=[...list].sort((a,b)=>(a.status==='en_proceso'?-1:0)-(b.status==='en_proceso'?-1:0)||order[a.priority]-order[b.priority]||String(a.due_date||'9').localeCompare(String(b.due_date||'9')));
   return `<h2>Tareas</h2>
 <div class="seg"><button class="${S.taskFilter==='mias'?'on':''}" onclick="S.taskFilter='mias';render()">Mis tareas</button><button class="${S.taskFilter==='todas'?'on':''}" onclick="S.taskFilter='todas';render()">Todo el equipo</button></div>
 <div class="seg"><button class="${S.taskStatus==='activas'?'on':''}" onclick="S.taskStatus='activas';render()">Pendientes y en proceso</button><button class="${S.taskStatus==='hechas'?'on':''}" onclick="S.taskStatus='hechas';render()">Terminadas</button></div>
+${S.taskStatus==='hechas'?'<p class="muted small" style="margin-top:-4px">Acá están las terminadas desde las 9 de la mañana. Las anteriores ya salieron en el informe diario (Excel). Una tarea terminada no se puede modificar.</p>':''}
 ${isBoss()?`<div class="row" style="margin:0 0 12px"><button class="btn sec" onclick="go('asignar')">＋ Nueva tarea</button></div>`:''}
 ${isBoss()?backlogBox():''}
 ${list.slice(0,150).map(taskCard).join('')||'<div class="card muted">No hay tareas en esta lista.</div>'}`;
 }
 function backlogBox(){const bl=S.backlog||[];if(S.blMissing)return '';const ops=S.profiles.filter(p=>p.approved&&p.first_name);
   return `<details class="card" ${bl.length?'open':''} style="border:2px solid #1d4ed8"><summary><b>🗂 Tareas por asignar (${bl.length})</b></summary><p class="muted small">La lista de trabajos pendientes. Cuando tengas a quién, elegí el operario y tocá Asignar: le llega el aviso y pasa a sus tareas.</p>
-${bl.map(b=>`<div class="list-item"><div class="title">${esc(b.description)}</div><div class="muted small">${esc(b.machine_label||'Sin equipo')}${b.priority!=='normal'?' · '+esc(PRIO[b.priority]?.[0]||b.priority):''}${b.due_date?' · límite '+fmtD(b.due_date):''} · cargó ${esc(nameOf(b.created_by))}</div>
+${bl.map(b=>`<div class="list-item"><div class="title">${esc(b.description)}</div>${taskPhotos(b)}<div class="muted small">${esc(b.machine_label||'Sin equipo')}${b.priority!=='normal'?' · '+esc(PRIO[b.priority]?.[0]||b.priority):''}${b.due_date?' · límite '+fmtD(b.due_date):''} · cargó ${esc(nameOf(b.created_by))}</div>
 <div class="row" style="margin-top:6px"><select id="bl_${b.id}"><option value="">Asignar a…</option>${ops.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="assignBacklog(this,'${b.id}')">Asignar</button><button class="btn ghost sm" style="flex:0 0 auto" onclick="delBacklog(this,'${b.id}')" aria-label="Borrar">🗑</button></div></div>`).join('')||'<p class="muted small">Vacía. Agregá trabajos con «＋ Nueva tarea» → «Guardar en la lista».</p>'}</details>`}
 async function assignBacklog(btn,id){const b=(S.backlog||[]).find(x=>x.id===id),who=$('bl_'+id)?.value;if(!b)return;if(!who)return toast('Elegí a quién asignarla','bad');
-  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:b.machine_label||'',description:b.description,priority:b.priority,due_date:b.due_date||null,status:'pendiente'}});
+  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:b.machine_label||'',description:b.description,priority:b.priority,due_date:b.due_date||null,status:'pendiente',...((b.photo_urls||[]).length?{photo_urls:b.photo_urls}:{})}});
     await api('/rest/v1/task_backlog?id=eq.'+id,{method:'DELETE'});toast('Tarea asignada a '+nameOf(who),'good');await refresh();render()}catch(e){toast(e.message,'bad')}})}
 async function delBacklog(btn,id){if(!confirm('¿Sacar esta tarea de la lista?'))return;
   await busy(btn,async()=>{try{await api('/rest/v1/task_backlog?id=eq.'+id,{method:'DELETE'});S.backlog=(S.backlog||[]).filter(x=>x.id!==id);render()}catch(e){toast(e.message,'bad')}})}
@@ -478,16 +482,17 @@ function taskCard(t){
   let btns='';
   if(own){if(t.status==='pendiente')btns=`<button class="btn block" style="min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="startWork(this,'${t.id}')">▶ EMPEZAR TRABAJO</button>${mySec()?'':`<button class="btn ghost sm" onclick="S.scanFor='task:${t.id}';go('escanear')">📷 Empezar escaneando el QR</button>`}`;
     else if(t.status==='en_proceso')btns=(paused?`<button class="btn sm" onclick="taskAct(this,'${t.id}','reanudar')">▶ Reanudar</button>`:`<button class="btn ghost sm" onclick="taskAct(this,'${t.id}','pausar')">⏸ Pausar</button>`)+`<button class="btn sm" style="background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 Guardar y finalizar tarea</button>`;
-    else btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`}
-  else if(helper&&t.status!=='pendiente')btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`;
+    else btns=''}
+  else if(helper&&t.status==='en_proceso')btns=`<button class="btn sec sm" onclick="startDraftFromTask('${t.id}')">📝 Registrar trabajo</button>`;
   if(isSup())btns+=`<button class="btn del sm" onclick="delTask(this,'${t.id}')">🗑 Borrar</button>`;
   const free=S.profiles.filter(p=>p.approved&&p.first_name&&p.id!==t.assigned_to&&!hs.includes(p.id));
-  const helpBox=canHelp&&!S.v11Missing&&free.length?`<details style="margin-top:8px"><summary>👥 Sumar compañero que ayudó</summary><div class="row" style="margin-top:8px"><select id="hp_${t.id}"><option value="">Elegí compañero…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="addHelper(this,'${t.id}')">Sumar</button></div></details>`:'';
+  const helpBox=canHelp&&t.status!=='terminado'&&!S.v11Missing&&free.length?`<details style="margin-top:8px"><summary>👥 Sumar compañero que ayudó</summary><div class="row" style="margin-top:8px"><select id="hp_${t.id}"><option value="">Elegí compañero…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="addHelper(this,'${t.id}')">Sumar</button></div></details>`:'';
   return `<div class="card ${t.priority==='urgente'?'urgent':t.priority==='alta'?'alta':'accent'}">
 <div class="line"><div>${t.is_emergency?'<span class="badge b-em">🚨 EMERGENCIA</span> ':''}${t.via_qr?'<span class="badge" style="background:#fff3cd;color:#7a5d00">📷 Por QR</span> ':''}<div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')} ${critBadge((t.machine_label||'').split(' · ')[0],true)}</div></div><div style="text-align:right">${badge(STATUS,t.status)}<br>${t.priority!=='normal'?badge(PRIO,t.priority):''}</div></div>
 <div class="muted small" style="margin-top:6px">👤 ${esc(nameOf(t.assigned_to))}${t.is_emergency?' · cargada por el operario':t.via_qr?' · iniciado con QR':' · asignó '+esc(nameOf(t.assigned_by))}${t.due_date?` · <span style="${overdue?'color:#b42318;font-weight:700':''}">límite ${fmtD(t.due_date)}${overdue?' (vencida)':''}</span>`:''}</div>
+${taskPhotos(t)}
 ${t.started_at?`<div class="muted small">⏱ ${hhmm(taskSeconds(t))} efectivos${paused?' · <b>en pausa</b>':''}${t.finished_at?' · terminó '+fmtDT(t.finished_at):''}</div>`:''}
-${hs.length?`<div class="helpers">👥 Con: ${hs.map(u=>`${esc(nameOf(u))}${canHelp?`<button class="x" onclick="removeHelper(this,'${t.id}','${u}')" aria-label="Quitar">×</button>`:''}`).join(', ')}${helper?' <b>(vos ayudás en esta)</b>':''}</div>`:''}
+${hs.length?`<div class="helpers">👥 Con: ${hs.map(u=>`${esc(nameOf(u))}${canHelp&&t.status!=='terminado'?`<button class="x" onclick="removeHelper(this,'${t.id}','${u}')" aria-label="Quitar">×</button>`:''}`).join(', ')}${helper?' <b>(vos ayudás en esta)</b>':''}</div>`:''}
 ${btns?`<div class="actions">${btns}</div>`:''}${helpBox}</div>`}
 async function addHelper(btn,id){const u=$('hp_'+id)?.value;if(!u)return toast('Elegí el compañero','bad');
   await busy(btn,async()=>{try{await rpc('add_task_helper',{p_task_id:id,p_user_id:u});S.helpers.push({task_id:id,user_id:u,added_by:myId()});toast(nameOf(u)+' sumado a la tarea','good');render()}catch(e){toast(e.message,'bad')}})}
@@ -536,6 +541,17 @@ function startDraftFromTask(id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
   D={...emptyDraft(),taskId:id,machine:m?machineLabel(m):(t.machine_label?'__other':''),other:m?'':(t.machine_label||''),status:t.status==='terminado'?'terminado':'en_proceso'};saveDraft();go('registrar')}
 function machineOptions(sel,withOther=true){const groups={};MACHINES.forEach(m=>(groups[m.sector]??=[]).push(m));
   return `<option value="">Elegí equipo…</option>`+Object.entries(groups).map(([g,ms])=>`<optgroup label="${esc(g)}">${ms.map(m=>`<option value="${esc(machineLabel(m))}" ${sel===machineLabel(m)?'selected':''}>${esc(machineLabel(m))}</option>`).join('')}</optgroup>`).join('')+(withOther?`<option value="__other" ${sel==='__other'?'selected':''}>Otro equipo / instalación / edilicio</option>`:'')}
+/* V12.29: buscador arriba de cada lista de equipos (se escribe el nombre o el código) */
+const normTxt=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const MS_ORIG=new WeakMap();
+function machSearch(){if(!MACHINES.length)return;const labels=new Set(MACHINES.map(machineLabel));
+  document.querySelectorAll('#app select').forEach(sel=>{if(MS_ORIG.has(sel))return;const o=sel.querySelector('optgroup option');if(!o||!labels.has(o.value))return;
+    MS_ORIG.set(sel,sel.innerHTML);const inp=document.createElement('input');inp.type='search';inp.placeholder='🔎 Buscar máquina: escribí el nombre o el código';inp.style.marginBottom='6px';inp.autocomplete='off';
+    inp.oninput=()=>machFilter(sel,inp.value);sel.parentNode.insertBefore(inp,sel)})}
+function machFilter(sel,q){const words=normTxt(q).split(/\s+/).filter(Boolean),cur=sel.value,t=document.createElement('select');t.innerHTML=MS_ORIG.get(sel);const hits=[];
+  if(words.length)t.querySelectorAll('optgroup').forEach(g=>{g.querySelectorAll('option').forEach(op=>{if(words.every(w=>normTxt(op.textContent+' '+g.label).includes(w)))hits.push(op.value);else op.remove()});if(!g.querySelector('option'))g.remove()});
+  sel.innerHTML=t.innerHTML;if([...sel.options].some(o=>o.value===cur))sel.value=cur;
+  if(hits.length===1&&sel.value!==hits[0]){sel.value=hits[0];sel.dispatchEvent(new Event('change',{bubbles:true}))}}
 function partOptions(sel,genOnly){return `<option value="">Elegí repuesto…</option>`+movableInv().filter(i=>!genOnly||!partSec(i)).map(i=>`<option value="${i.id}" ${sel===i.id?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}
 /* ===================== V12.8: STOCK POR SECTOR (Herrería y Mantenimiento edilicio) ===================== */
 const STK=[{k:'',l:'Mantenimiento',ic:'🔩'},{k:'Herrería',l:'Herrería',ic:'⚒️'},{k:'Mantenimiento edilicio',l:'Edilicio',ic:'🏢'}];
@@ -544,9 +560,10 @@ const secInfo=k=>STK.find(x=>x.k===(k||''))||STK[0];
 const mySec=()=>STK.some(x=>x.k&&x.k===S.me?.specialty)?S.me.specialty:'';
 const canMovePart=i=>!partSec(i)||isBoss()||mySec()===partSec(i);
 const movableInv=()=>S.inv.filter(canMovePart);
-const isCm=i=>i?.unit==='cm'; // caños: se guardan en centímetros y se muestran en metros
-const fq=(i,q)=>isCm(i)?(Number(q)/100).toLocaleString('es-AR',{maximumFractionDigits:2})+' m':String(q);
-const uni=i=>isCm(i)?' m':'';
+const isCm=i=>i?.unit==='cm'||i?.unit==='cl'; /* V12.29: cm = metros, cl = litros (se guardan ×100) */
+const uLbl=i=>i?.unit==='cl'?' l':' m'; // caños: se guardan en centímetros y se muestran en metros
+const fq=(i,q)=>isCm(i)?(Number(q)/100).toLocaleString('es-AR',{maximumFractionDigits:2})+uLbl(i):String(q);
+const uni=i=>isCm(i)?uLbl(i):'';
 const qIn=(i,v)=>{if(isCm(i)){const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?Math.round(n*100):NaN}return Number(v)};
 const CM={unit:'cm'};
 const CANO_T=['Cuadrado','Rectangular','Redondo','Planchuela','Ángulo','Otro'];
@@ -778,7 +795,7 @@ ${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock p
 /* ===================== V12.10: REPUESTOS DE HERRERÍA Y EDILICIO (carga simple de stock) ===================== */
 const EDI_MATS=['Pintura','Cortina sanitaria','Pincel','Rodillo','Lija','Masilla','Enduido','Diluyente','Cinta de papel','Silicona'];
 function rsEmpty(sec){return sec==='Herrería'?{sec,rows:[...HER_REP.map((r,i)=>({k:'fix',i,q:''})),...[1,2,3,4,5].map(()=>({k:'hierro',car:'',q:''}))],notes:''}
-  :{sec,rows:[1,2,3,4,5,6].map(()=>({k:'edi',mat:'',car:'',q:''})),notes:''}}
+  :{sec,rows:[1,2,3,4,5,6].map(()=>({k:'edi',mat:'',car:'',q:'',u:'u'})),notes:''}}
 let RS=store.get('mat1217_rs',null);
 const rsSave=()=>store.set('mat1217_rs',RS);
 const slug=t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').slice(0,24).replace(/^-+|-+$/g,'');
@@ -788,7 +805,7 @@ function rsTarget(r,sec){ // {name,code,cm,desc}
   if(r.k==='horq')return {name:'Horquillas',code:'HER-HORQ'};
   if(r.k==='fix'){const h=HER_REP[r.i];return h[2]?{name:h[0],code:h[1],cm:true,desc:h[0]}:{name:h[0],code:h[1]}}
   if(r.k==='hierro')return {name:'Hierro · '+r.car.trim(),code:'HER-H-'+slug(r.car),cm:true,desc:r.car.trim()};
-  const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():'');return {name:n,code:'EDI-'+slug(n)}}
+  const n=r.mat.trim()+(r.car.trim()?' · '+r.car.trim():''),u=r.u==='m'?'cm':r.u==='l'?'cl':null;return u?{name:n,code:'EDI-'+slug(n),cm:true,unit:u,desc:r.car.trim()||null}:{name:n,code:'EDI-'+slug(n)}}
 function vRepSector(sec,inPl){
   const her=sec==='Herrería',si=secInfo(sec);
   /* V12.23: si la lista guardada en el celular no coincide con la actual (p. ej. cambió la planchuela), se rehace */
@@ -804,12 +821,12 @@ function vRepSector(sec,inPl){
     if(r.k==='horq')return row(i,'Horquillas',`<div style="flex:1"></div>${inp(i,'q','Cant.','90px',1)}`);
     if(r.k==='fix'){const h=HER_REP[r.i];return row(i,esc(h[0]),`<div style="flex:1"></div>${inp(i,'q',h[2]?'Metros':'Cant.','90px',1)}`)}
     if(r.k==='hierro'){n++;return row(i,'Hierro '+n,`<div style="flex:1">${inp(i,'car','Características (ej: caño cuadrado 40x40 1,6 mm)')}</div>${inp(i,'q','Metros','90px',1)}`)}
-    return `<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px;margin-top:6px"><input list="ediMats" placeholder="Material" value="${esc(r.mat)}" oninput="RS.rows[${i}].mat=this.value;rsSave()"><input placeholder="Característica" value="${esc(r.car)}" oninput="RS.rows[${i}].car=this.value;rsSave()">${inp(i,'q','Cant.','',1)}</div>`}).join('');
+    return `<div class="list-item" style="padding:8px 0"><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input list="ediMats" placeholder="Material" value="${esc(r.mat)}" oninput="RS.rows[${i}].mat=this.value;rsSave()"><input placeholder="Detalle" value="${esc(r.car)}" oninput="RS.rows[${i}].car=this.value;rsSave()"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${inp(i,'q','Cantidad','',1)}<select onchange="RS.rows[${i}].u=this.value;rsSave()">${[['u','Unidades'],['m','Metros'],['l','Litros']].map(([k,l])=>`<option value="${k}" ${(r.u||'u')===k?'selected':''}>${l}</option>`).join('')}</select></div></div>`}).join('');
   return `${isBoss()&&!inPl?repTabs():''}${inPl?'':`<h2>${si.ic} Repuestos de ${esc(si.l)}</h2>`}
-<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Los hierros van en metros (podés poner decimales: 1,5). La planchuela va por cantidad.':'Si el material ya existe con la misma característica, se suma a ese.'}</p>
-${her?'':`<div style="display:grid;grid-template-columns:1fr 1fr 72px;gap:6px" class="muted small"><b>Material</b><b>Característica</b><b>Cantidad</b></div><datalist id="ediMats">${EDI_MATS.map(m=>`<option value="${m}">`).join('')}</datalist>`}
+<div class="card" style="border:2px solid #1d7a4c"><h3>📥 Cargar al stock</h3><p class="muted small" style="margin-top:-4px">Completá solo lo que ingresó y tocá «Sumar al stock». ${her?'Los hierros van en metros (podés poner decimales: 1,5). La planchuela va por cantidad.':'Si el material ya existe con el mismo detalle y la misma unidad, se suma a ese.'}</p>
+${her?'':`<div class="muted small">En «Material» podés escribir cualquier material. En «Detalle», lo que quieras (color, medida, marca…). Elegí si la cantidad va en unidades, metros o litros.</div><datalist id="ediMats">${EDI_MATS.map(m=>`<option value="${m}">`).join('')}</datalist>`}
 ${rows}
-${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.push({k:'edi',mat:'',car:'',q:''});rsSave();render()">＋ Agregar renglón</button>`}
+${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.push({k:'edi',mat:'',car:'',q:'',u:'u'});rsSave();render()">＋ Agregar renglón</button>`}
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
@@ -823,13 +840,14 @@ async function saveRS(btn){
     if(r.k==='hierro'&&!r.car.trim())return toast('Poné las características de cada hierro','bad');
     if(r.k==='edi'&&!r.mat.trim())return toast('Poné qué material es en cada renglón','bad');
     const t=rsTarget(r,sec),qty=t.cm?qIn(CM,r.q):Number(String(r.q).replace(',','.'));
-    if(!Number.isInteger(qty)||qty<=0)return toast(`Revisá la cantidad de ${t.name}${t.cm?' (metros, ej: 6 o 1,5)':' (número entero)'}`,'bad');
+    if(!Number.isInteger(qty)||qty<=0)return toast(`Revisá la cantidad de ${t.name}${t.cm?(t.unit==='cl'?' (litros, ej: 4 o 0,5)':' (metros, ej: 6 o 1,5)'):' (número entero)'}`,'bad');
     todo.push({...t,qty})}
   if(!todo.length)return toast('No cargaste nada','bad');
-  if(!confirm('¿Sumar al stock?\n\n'+todo.map(t=>`• ${t.cm?fq(CM,t.qty)+' de':t.qty+' ×'} ${t.name}`).join('\n')))return;
+  if(!confirm('¿Sumar al stock?\n\n'+todo.map(t=>`• ${t.cm?fq({unit:t.unit||'cm'},t.qty)+' de':t.qty+' ×'} ${t.name}`).join('\n')))return;
   await busy(btn,async()=>{const fails=[];
     for(const t of todo){try{
       let it=findSecPart(sec,t.name)||S.inv.find(i=>String(i.part_code).toLowerCase()===t.code.toLowerCase()&&partSec(i)===sec);
+      if(it&&(it.unit||null)!==(t.cm?(t.unit||'cm'):null)){fails.push(t.name+': ya está cargado en '+(isCm(it)?(it.unit==='cl'?'litros':'metros'):'unidades')+'. Cargalo con esa unidad.');continue}
       if(it){await rpc('register_spare_part_movement',{p_part_id:it.id,p_movement_type:'entrada',p_quantity:t.qty,p_machine_code:null,p_machine_name:null,p_work_task_id:null,p_unit_cost:null,p_notes:RS.notes.trim()||'Carga de stock',p_original_movement_id:null});continue}
       let code=t.code,k=2;while(S.inv.some(i=>String(i.part_code).toLowerCase()===code.toLowerCase()))code=t.code+'-'+(k++);
       /* V12.22: si el código quedó ocupado por un ítem borrado, se prueba con -2, -3… */
@@ -838,7 +856,7 @@ async function saveRS(btn){
       await refreshInv();it=S.inv.find(i=>String(i.part_code).toLowerCase()===code.toLowerCase());if(!it)throw Error('no se encontró después de crearlo');
       try{await setPartMachines(it.id,[GEN])}catch{}
       await setPartSector(it.id,sec);
-      if(t.cm)await rpc('set_spare_part_unit',{p_part_id:String(it.id),p_unit:'cm',p_description:t.desc});
+      if(t.cm)await rpc('set_spare_part_unit',{p_part_id:String(it.id),p_unit:t.unit||'cm',p_description:t.desc});
     }catch(e){fails.push(t.name+': '+e.message)}}
     RS=rsEmpty(sec);rsSave();await refresh();render();
     if(fails.length)alert('Algunos no se pudieron cargar:\n\n'+fails.join('\n')+'\n\nAvisale al supervisor.');else toast('Stock actualizado','good')})}
@@ -917,13 +935,13 @@ ${isBoss()?secSeg('stk2','todos'):''}
 function invSheet(){const list=[...S.inv].sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
   return {name:'Inventario',title:'Inventario de repuestos',sub:`${list.length} repuestos · generado ${fmtDT(new Date())} por ${nameOf(myId())}`,
     head:['Código','Repuesto','Sector del stock','Unidad','Stock','Stock mínimo','Reponer','Ubicación','Máquinas'],w:[14,40,16,9,8,10,9,18,70],
-    rows:list.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?'metros':'unidades',isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity)||0,isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock)||0,Number(i.stock_quantity)<=Number(i.minimum_stock)?'SÍ':'',i.storage_location||'',invMachNames(i).join(' / ').replace('🔧 ','')])}}
+    rows:list.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?(i.unit==='cl'?'litros':'metros'):'unidades',isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity)||0,isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock)||0,Number(i.stock_quantity)<=Number(i.minimum_stock)?'SÍ':'',i.storage_location||'',invMachNames(i).join(' / ').replace('🔧 ','')])}}
 function valSheet(){const ord=k=>STK.findIndex(x=>x.k===k);
   const list=[...S.inv].sort((a,b)=>ord(partSec(a))-ord(partSec(b))||String(a.part_name).localeCompare(String(b.part_name),'es'));
   const n=list.length,last=3+n,rg=c=>`${c}4:${c}${last}`;
   return {name:'Valorización stock',title:'Valorización del stock',sub:`${n} ítems · stock al ${fmtDT(new Date())} · precios cargados en la app (en hierros y caños, por metro)`,
     head:['Código','Repuesto / material','Sector','Unidad','Cantidad','Precio unitario $','Valor $','Precio actualizado'],w:[18,44,16,10,11,17,17,16],
-    rows:list.map((i,k)=>{const r=k+4;return [i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?'metros':'unidades',isCm(i)?{n:Number(i.stock_quantity)/100,f:2}:Number(i.stock_quantity)||0,i.unit_cost!=null?{n:Number(i.unit_cost),f:3}:{blank:1,f:3},{fx:`E${r}*F${r}`,f:3},i.unit_cost!=null?(i.price_updated_at?fmtD(String(i.price_updated_at).slice(0,10)):''):'SIN PRECIO']}),
+    rows:list.map((i,k)=>{const r=k+4;return [i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?(i.unit==='cl'?'litros':'metros'):'unidades',isCm(i)?{n:Number(i.stock_quantity)/100,f:2}:Number(i.stock_quantity)||0,i.unit_cost!=null?{n:Number(i.unit_cost),f:3}:{blank:1,f:3},{fx:`E${r}*F${r}`,f:3},i.unit_cost!=null?(i.price_updated_at?fmtD(String(i.price_updated_at).slice(0,10)):''):'SIN PRECIO']}),
     foot:n?[...STK.map(x=>['','Total '+x.l,'','','','',{fx:`SUMIF(${rg('C')},"${x.l}",${rg('G')})`,f:3}]),['','TOTAL GENERAL','','','','',{fx:`SUM(${rg('G')})`,f:3}]]:[]}}
 function vPrecios(){if(!isSup())return '<div class="err">Solo el supervisor.</div>';
   const q=(S.prQ||'').toLowerCase();const groups=STK.map(x=>[x,S.inv.filter(i=>partSec(i)===x.k&&(!q||String(i.part_name+' '+i.part_code).toLowerCase().includes(q))).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'))]);
@@ -978,7 +996,7 @@ const plEmpty=sec=>({sec,date:today(),q:{},m:{},d:{},free:[{t:'',q:''}],mat:[{id
 let PL=store.get('mat1217_pl',null);if(PL&&!PL.m)PL.m={};if(PL&&!PL.d)PL.d={};
 const plSave=()=>store.set('mat1217_pl',PL);
 const plKeyLbl=key=>{const g=PL_HER.find(x=>x.g===key[0]);return g?g.g+'- '+g.t+': '+(g.it[Number(key.slice(1))-1]||''):key};
-function plRepRows(key,sec){const rows=PL.m[key]||[];return `${rows.map((m,i)=>`<div class="partrow" style="margin:4px 0 0 18px"><select onchange="PL.m['${key}'][${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${uni(S.inv.find(x=>String(x.id)===String(m.id)))?'Metros':'Cant.'}" value="${esc(m.q)}" oninput="PL.m['${key}'][${i}].q=this.value;plSave()"><button onclick="PL.m['${key}'].splice(${i},1);plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
+function plRepRows(key,sec){const rows=PL.m[key]||[];return `${rows.map((m,i)=>`<div class="partrow" style="margin:4px 0 0 18px"><select onchange="PL.m['${key}'][${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${(u=>u?(u===' l'?'Litros':'Metros'):'Cant.')(uni(S.inv.find(x=>String(x.id)===String(m.id))))}" value="${esc(m.q)}" oninput="PL.m['${key}'][${i}].q=this.value;plSave()"><button onclick="PL.m['${key}'].splice(${i},1);plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
 ${(PL.d||{})[key]!=null?`<textarea style="margin:6px 0 0 18px;width:calc(100% - 18px);min-height:56px" maxlength="1000" placeholder="Describí el trabajo: qué estaba roto, qué hiciste, qué cambiaste…" oninput="PL.d['${key}']=this.value;plSave()">${esc(PL.d[key])}</textarea>`:''}
 <div style="margin:4px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost sm" style="padding:4px 10px;font-size:13px" onclick="(PL.m['${key}']=PL.m['${key}']||[]).push({id:'',q:''});plSave();render()">🔩 ＋ Repuesto utilizado</button>${(PL.d||{})[key]!=null?'':`<button class="btn ghost sm" style="padding:4px 10px;font-size:13px" onclick="(PL.d=PL.d||{})['${key}']='';plSave();render()">📝 Describir el trabajo</button>`}</div>`}
 const plSecs=()=>isBoss()?STK.filter(x=>x.k):STK.filter(x=>x.k&&x.k===mySec());
@@ -1008,7 +1026,7 @@ ${her?`<div class="muted small" style="margin-top:8px">Anotá la cantidad de cad
 ${PL.free.map((f,i)=>`<div class="partrow"><input placeholder="${her?'Ej: Reparar portón, soldar baranda…':'Ej: Pintar pared depósito, cambiar cortina baño…'}" value="${esc(f.t)}" oninput="PL.free[${i}].t=this.value;plSave()"><input type="number" min="0" step="1" inputmode="numeric" placeholder="Cant." value="${esc(f.q)}" oninput="PL.free[${i}].q=this.value;plSave()"><button onclick="PL.free.splice(${i},1);if(!PL.free.length)PL.free.push({t:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>${her?`<textarea style="margin:4px 0 6px;min-height:44px" maxlength="1000" placeholder="📝 Descripción del trabajo (opcional)" oninput="PL.free[${i}].d=this.value;plSave()">${esc(f.d||'')}</textarea>`:''}`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.free.push({t:'',q:''});plSave();render()">＋ Agregar tarea</button>
 ${her?`<h3 style="margin:16px 0 4px">🧰 Otros repuestos usados</h3><div class="muted small">Si usaste algo que no corresponde a una reparación de arriba.</div>`:`<h3 style="margin:16px 0 4px">🧰 Materiales usados</h3><div class="muted small">Se descuentan solos del stock al guardar.</div>`}
-${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${uni(S.inv.find(x=>String(x.id)===String(m.id)))?'Metros':'Cant.'}" value="${esc(m.q)}" oninput="PL.mat[${i}].q=this.value;plSave()"><button onclick="PL.mat.splice(${i},1);if(!PL.mat.length)PL.mat.push({id:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
+${PL.mat.map((m,i)=>`<div class="partrow"><select onchange="PL.mat[${i}].id=this.value;plSave();render()">${plMatOptions(sec,m.id)}</select><input type="number" min="0" step="any" inputmode="decimal" placeholder="${(u=>u?(u===' l'?'Litros':'Metros'):'Cant.')(uni(S.inv.find(x=>String(x.id)===String(m.id))))}" value="${esc(m.q)}" oninput="PL.mat[${i}].q=this.value;plSave()"><button onclick="PL.mat.splice(${i},1);if(!PL.mat.length)PL.mat.push({id:'',q:''});plSave();render()" aria-label="Quitar">×</button></div>`).join('')}
 <button class="btn ghost sm" style="margin-top:8px" onclick="PL.mat.push({id:'',q:''});plSave();render()">＋ Agregar material</button>
 ${S.inv.some(i=>partSec(i)===sec)?'':`<div class="info" style="margin-top:8px">Todavía no hay materiales en el stock de ${esc(si.l)}. Cargalos en la pestaña <a href="#" onclick="S.plTab='stock';render();return false">📦 Stock</a>.</div>`}
 <label>${her?'📝 Descripción general del día / observaciones':'Observaciones (opcional)'}</label><textarea style="min-height:${her?96:64}px" ${her?'placeholder="Contá con tus palabras lo que hiciste hoy, problemas que encontraste, lo que quedó pendiente…"':''} oninput="PL.notes=this.value;plSave()">${esc(PL.notes)}</textarea>
@@ -1034,7 +1052,7 @@ async function savePlanilla(btn){
     const tot=lines.filter(x=>x.id===m.id).reduce((s,x)=>s+qIn(it,x.q),0);if(it&&tot>Number(it.stock_quantity))return toast(`No hay stock suficiente de ${it.part_name} (hay ${fq(it,it.stock_quantity)})`,'bad');
     if(!mats.some(x=>x.id===m.id))mats.push({id:m.id,code:it?.part_code||'',name:it?.part_name||'',cant:tot,unit:it?.unit||null})}
   if(!items.length&&!mats.length)return toast('La planilla está vacía: cargá al menos una cantidad o una tarea','bad');
-  if(!confirm(`¿Guardar la planilla del ${fmtD(PL.date)}?${mats.length?'\n\nSe descuentan del stock:\n'+mats.map(m=>`• ${m.unit==='cm'?fq(m,m.cant)+' de':m.cant+' ×'} ${m.name}`).join('\n'):''}`))return;
+  if(!confirm(`¿Guardar la planilla del ${fmtD(PL.date)}?${mats.length?'\n\nSe descuentan del stock:\n'+mats.map(m=>`• ${isCm(m)?fq(m,m.cant)+' de':m.cant+' ×'} ${m.name}`).join('\n'):''}`))return;
   await busy(btn,async()=>{
     try{await api('/rest/v1/sector_logs',{method:'POST',prefer:'return=minimal',body:{user_id:myId(),sector:PL.sec,log_date:PL.date,items,materials:mats,notes:PL.notes.trim()||null}})}
     catch(e){return toast(/sector_logs|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.9 en Supabase.':'No se guardó: '+e.message,'bad')}
@@ -1058,10 +1076,10 @@ function plHist(){
 <div class="line" style="margin-bottom:8px"><div class="muted small">${list.length} planilla${list.length===1?'':'s'}</div><button class="btn sec sm" onclick="plDownload(this)">⬇️ Excel</button></div>`:''}
 <div class="card">${list.map(p=>{const si=secInfo(p.sector);return `<details class="list-item"><summary><b>${fmtD(p.log_date)}</b> · ${si.ic} ${esc(si.l)}${isBoss()?' · '+esc(nameOf(p.user_id)):''}<div class="muted small">${esc(plSummary(p).slice(0,140))||'Sin tareas'}</div></summary>
 <table class="mini" style="margin-top:6px"><tr><td><b>Grupo</b></td><td><b>Tarea</b></td><td><b>Cant.</b></td></tr>${(p.items||[]).map(x=>`<tr><td>${esc(x.grupo)}</td><td>${esc(x.tarea)}${x.detalle?`<div class="small" style="white-space:pre-wrap">📝 ${esc(x.detalle)}</div>`:''}${x.repuestos?`<div class="muted small">🔩 ${esc(x.repuestos)}</div>`:''}</td><td>${x.cant??''}</td></tr>`).join('')}</table>
-${(p.materials||[]).length?`<div class="small" style="margin-top:6px"><b>Materiales:</b> ${p.materials.map(m=>esc(m.unit==='cm'?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name)).join(', ')}</div>`:''}${p.notes?`<div class="muted small" style="margin-top:4px">${esc(p.notes)}</div>`:''}</details>`}).join('')||'<p class="muted">Todavía no hay planillas.</p>'}</div>`}
+${(p.materials||[]).length?`<div class="small" style="margin-top:6px"><b>Materiales:</b> ${p.materials.map(m=>esc(isCm(m)?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name)).join(', ')}</div>`:''}${p.notes?`<div class="muted small" style="margin-top:4px">${esc(p.notes)}</div>`:''}</details>`}).join('')||'<p class="muted">Todavía no hay planillas.</p>'}</div>`}
 function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Planillas de Herrería y Mantenimiento edilicio',sub,
   head:['Fecha','Sector','Operario','Grupo','Tarea','Cantidad','Descripción del trabajo','Repuestos de esa tarea','Materiales usados (total)','Observaciones'],w:[12,22,22,34,40,10,50,44,50,40],
-  rows:list.flatMap(p=>{const its=(p.items||[]).length?p.items:[{grupo:'',tarea:'',cant:null}],mat=(p.materials||[]).map(m=>m.unit==='cm'?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name).join(', ');
+  rows:list.flatMap(p=>{const its=(p.items||[]).length?p.items:[{grupo:'',tarea:'',cant:null}],mat=(p.materials||[]).map(m=>isCm(m)?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name).join(', ');
     return its.map((x,k)=>[fmtD(p.log_date),secInfo(p.sector).l,nameOf(p.user_id),x.grupo,x.tarea,x.cant!=null?Number(x.cant):'',x.detalle||'',x.repuestos||'',k?'':mat,k?'':(p.notes||'')])})}}
 async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plLock||S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
   const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
@@ -1312,18 +1330,26 @@ function vAsignar(){const ops=S.profiles.filter(p=>p.approved&&p.first_name);con
 <label>Equipo o instalación</label><select id="aMach" onchange="$('aOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(pre)}</select>
 <div id="aOtherBox" class="hidden"><label>¿Cuál?</label><input id="aOther"></div>
 <label>Qué hay que hacer</label><textarea id="aDesc"></textarea>
+<label>📷 Fotos <span class="muted small" style="font-weight:400">(opcional, hasta 3: la falla, la pieza…)</span></label><div class="thumbs" id="aThumbs">${asgThumbs()}</div><label class="btn ghost sm" style="margin-top:8px;display:inline-flex;font-weight:700" id="aPhBtn"><span>📷 Sacar o elegir foto</span><input type="file" accept="image/*" multiple class="hidden" onchange="addAsgPhotos(this)"></label>
 <div class="row"><div><label>Prioridad</label><select id="aPrio"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></div><div><label>Fecha límite</label><input id="aDue" type="date"></div></div>
 <button class="btn block" onclick="assignTask(this)">Asignar tarea</button>
 ${S.blMissing?'':`<button class="btn sec block" style="margin-top:8px" onclick="saveBacklog(this)">🗂 Guardar en la lista sin asignar</button>`}</div>`}
+/* V12.29: fotos al asignar una tarea */
+function asgThumbs(){return (S.aPh||[]).map((u,i)=>`<div><img src="${esc(u)}" alt="Foto ${i+1}"><button onclick="S.aPh.splice(${i},1);$('aThumbs').innerHTML=asgThumbs()" aria-label="Quitar foto">×</button></div>`).join('')}
+async function addAsgPhotos(input){S.aPh=S.aPh||[];const files=[...input.files].slice(0,MAX_PHOTOS-S.aPh.length);input.value='';if(!files.length)return toast('Hasta '+MAX_PHOTOS+' fotos','bad');
+  const sp=$('aPhBtn')?.querySelector('span');if(sp)sp.textContent='⏳ Subiendo foto…';let ok=0;
+  for(const f of files){try{S.aPh.push(await uploadPhoto(await shrinkPhoto(f)));ok++}catch(e){toast('Foto no subida: '+e.message,'bad')}}
+  if(sp)sp.textContent='📷 Sacar o elegir foto';const th=$('aThumbs');if(th)th.innerHTML=asgThumbs();if(ok)toast(ok===1?'Foto agregada':ok+' fotos agregadas','good')}
+const taskPhotos=x=>(x.photo_urls||[]).length?`<div class="thumbs" style="margin-top:6px">${x.photo_urls.map((u,i)=>`<div><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i+1}"></a></div>`).join('')}</div>`:'';
 async function saveBacklog(btn){const mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
   if(!desc)return toast('Escribí qué hay que hacer','bad');
-  await busy(btn,async()=>{try{await api('/rest/v1/task_backlog',{method:'POST',prefer:'return=minimal',body:{machine_label:label||null,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null}});
-    toast('Guardada en la lista de tareas por asignar','good');S.preMach='';await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}
+  await busy(btn,async()=>{try{await api('/rest/v1/task_backlog',{method:'POST',prefer:'return=minimal',body:{machine_label:label||null,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
+    toast('Guardada en la lista de tareas por asignar','good');S.preMach='';S.aPh=[];await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}
   catch(e){toast(/task_backlog|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
 async function assignTask(btn){const who=$('aWho').value,mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
   if(!who)return toast('Elegí el operario, o tocá «Guardar en la lista sin asignar»','bad');if(!desc)return toast('Escribí qué hay que hacer','bad');
-  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:label,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,status:'pendiente'}});
-    toast('Tarea asignada a '+nameOf(who),'good');S.preMach='';await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}catch(e){toast(e.message,'bad')}})}
+  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:label,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,status:'pendiente',...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
+    toast('Tarea asignada a '+nameOf(who),'good');S.preMach='';S.aPh=[];await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}catch(e){toast(e.message,'bad')}})}
 afterRender.usuarios=async()=>{if(isSup()&&!S.emails){S.emails={};try{const r=await rpc('user_emails');S.emails=Object.fromEntries(r.map(x=>[x.id,x.email]));if(S.view==='usuarios')render()}catch{}}
   if(S.pushDev||S.v11Missing)return;try{const r=await rpc('push_status');S.pushDev=Object.fromEntries(r.map(x=>[x.user_id,x.devices]));if(S.view==='usuarios')render()}catch{S.pushDev={}}};
 function inviteText(link){return `Hola! Te paso la app de *Mantenimiento Facilitas* 🔧
@@ -1750,7 +1776,7 @@ async function buildReport(){
    {name:'Pedidos repuestos e insumos',title:'Pedidos de repuestos e insumos',sub:period,head:['Fecha','Tipo','Qué','Cantidad','Unidad','Equipo','Urgencia','Pidió','Estado','Observaciones / respuesta','Resolvió'],w:[16,10,40,10,10,28,10,22,12,34,20],
      rows:reqs.map(r=>[dt(r.created_at),r.kind==='insumo'?'Insumo':'Repuesto',r.item,Number(r.quantity),r.unit||'',r.machine_label||'',r.urgency==='urgente'?'URGENTE':'Normal',nameOf(r.requested_by),REQST[r.status]?.[0]||r.status,[r.notes,r.answer].filter(Boolean).join(' — '),r.handled_by?nameOf(r.handled_by):''])},
    {name:'Inventario actual',title:'Inventario de repuestos al '+fmtDT(new Date()),sub:'Stock en tiempo real al generar el informe',head:['Código','Repuesto','Sector del stock','Unidad','Stock','Mínimo','Estado','Ubicación','Sirve para (máquinas)','Costo unitario','Proveedor'],w:[14,38,16,9,10,10,12,20,44,14,24],
-     rows:inv.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?'metros':'unidades',isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity),isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock),Number(i.stock_quantity)<=Number(i.minimum_stock)?'REPONER':'OK',i.storage_location||'',partMachText(i)||[i.machine_code,i.machine_name].filter(Boolean).join(' · '),i.unit_cost!=null?{n:Number(i.unit_cost),f:3}:'',i.supplier||''])},
+     rows:inv.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,isCm(i)?(i.unit==='cl'?'litros':'metros'):'unidades',isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity),isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock),Number(i.stock_quantity)<=Number(i.minimum_stock)?'REPONER':'OK',i.storage_location||'',partMachText(i)||[i.machine_code,i.machine_name].filter(Boolean).join(' · '),i.unit_cost!=null?{n:Number(i.unit_cost),f:3}:'',i.supplier||''])},
    {name:'Criticidad máquinas',title:'Criticidad de máquinas',sub:'Ponderación: producción 40% · alternativa 25% · frecuencia 13% · inocuidad 12% · impacto económico de insumos 10%. ALTA (A) si hay riesgo de seguridad, inocuidad 5 o puntaje ≥ 3,8; MEDIA (B) ≥ 2,5; BAJA (C) el resto. INCOMPLETO si falta algún criterio. NO FUNCIONA: criticidad nula, con el costo de hacerla funcionar. Las evaluaciones anteriores a la V12.2 conservan su puntaje hasta que se reevalúen.',head:['Código','Máquina','Sector','Criticidad','Clase (A/B/C)','Puntaje','Producción','Alternativa','Frecuencia','Inocuidad','Impacto económico','Riesgo seguridad','No funciona','Repuestos del arreglo','Mano de obra externa','Valor del arreglo','Tareas abiertas','Trabajos en el período','Observaciones','Evaluó','Fecha evaluación'],w:[10,30,14,12,12,10,11,11,11,11,11,10,10,40,24,14,10,12,40,20,16],
      rows:[...MACHINES].sort((a,b)=>(critOf(b.id)?.score||0)-(critOf(a.id)?.score||0)).map(m=>{const c=critOf(m.id),lbl=machineLabel(m);const rp=Array.isArray(c?.repair_parts)?c.repair_parts:[];return [m.id,m.name,m.sector,c?.level||'SIN EVALUAR',c?ABC[c.level]||'':'',c&&c.score!==null&&c.score!==undefined?{n:Number(c.score),f:2}:'',c?.production_impact!=null?Number(c.production_impact):'',c?.no_alternative||'',c?.failure_frequency||'',c?.quality_impact||'',c?.economic_impact||'',c?(c.safety_risk?'Sí':'No'):'',c?.out_of_service?'Sí':'',c?.out_of_service?rp.map(x=>`${x.qty} × ${x.name} ($${x.price})`).join('; '):'',c?.out_of_service&&c.repair_labor_external?(c.repair_labor_provider||'Externa')+' ($'+(c.repair_labor_cost||0)+')':'',c?.out_of_service?{n:repairTotal(c),f:2}:'',S.tasks.filter(t=>t.machine_label===lbl&&t.status!=='terminado').length,parts.filter(p=>p.machine_label===lbl).length,c?.notes||'',c?nameOf(c.updated_by):'',c?dt(c.updated_at):'']})}];
   if(!S.v124Missing){try{const hist=await fetchAll('/rest/v1/machine_history?select=*&order=machine_code.asc,event_date.desc.nullslast');
