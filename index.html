@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.31';
+const VERSION='V12.32';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -1124,7 +1124,7 @@ function reqCard(r){const q=String(Number(r.quantity)).replace('.',',')+(r.unit?
 <div class="line"><div><div class="title">${r.kind==='service'?'':esc(q)+' × '}${esc(r.item)}</div><div class="muted small">${r.kind==='service'?'🛠 Service externo':r.kind==='insumo'?'🧴 Insumo':'🔩 Repuesto'}${r.machine_label?' · '+esc(r.machine_label):''}</div></div><div style="text-align:right">${badge(REQST,r.status)}${r.urgency==='urgente'?'<br><span class="badge b-urg">Urgente</span>':''}</div></div>
 <div class="muted small" style="margin-top:6px">Pidió ${esc(nameOf(r.requested_by))} · ${fmtDT(r.created_at)}${r.handled_by?' · '+esc(REQST[r.status]?.[0]||'')+' por '+esc(nameOf(r.handled_by))+' '+fmtDT(r.handled_at):''}</div>
 ${r.notes?`<div class="muted small">📝 ${esc(r.notes)}</div>`:''}${(r.photo_urls||[]).length?`<div class="thumbs" style="margin-top:6px">${r.photo_urls.map((u,i)=>`<div><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i+1}"></a></div>`).join('')}</div>`:''}${r.answer?`<div class="note">💬 ${esc(r.answer)}</div>`:''}${reqChat(r)}
-${isBoss()?`<div class="actions">${['pendiente','pedido'].includes(r.status)&&r.kind!=='service'?`<button class="btn ok sm" onclick="buyReq('${r.id}')">✅ Comprado</button>`:''}${r.status==='pendiente'?act('pedido','🛒 Ya lo pedí','sec')+act('rechazado','✕ No se pide','ghost'):''}${r.status==='pedido'?act('recibido','✓ Llegó','ok')+act('pendiente','↩ Volver a pendiente','ghost'):''}${['recibido','rechazado'].includes(r.status)?act('pendiente','↩ Reabrir','ghost'):''}</div>`:''}</div>`}
+${isBoss()?`<div class="actions">${isSup()&&['pendiente','pedido'].includes(r.status)&&r.kind!=='service'?`<button class="btn ghost sm" onclick="buyReq('${r.id}')">🛍 Marcar como comprado</button>`:''}${r.status==='pendiente'?act('pedido','🛒 Ya lo pedí','sec')+act('rechazado','✕ No se pide','ghost'):''}${r.status==='pedido'?act('recibido','✓ Llegó','ok')+act('pendiente','↩ Volver a pendiente','ghost'):''}${['recibido','rechazado'].includes(r.status)?act('pendiente','↩ Reabrir','ghost'):''}</div>`:''}</div>`}
 async function saveRequest(btn){const it=S.inv.find(i=>i.id===PQ.part),qty=Number(String(PQ.qty).replace(',','.'));
   const svc=PQ.kind==='service';
   if(!it&&!PQ.item.trim())return toast(svc?'Escribí qué service hace falta':'Escribí qué hace falta','bad');if(!svc&&!(qty>0))return toast('Cantidad inválida','bad');
@@ -1146,14 +1146,14 @@ async function replyReq(btn,id){const r=S.reqs.find(x=>String(x.id)===id),msg=$(
   const target=reqThread(r).filter(m=>m.sent_by!==myId()).pop();if(!target)return toast('No hay pregunta para responder','bad');
   await busy(btn,async()=>{try{await rpc('reply_team_notice',{p_notice_id:target.id,p_message:msg});toast('Respuesta enviada a '+nameOf(target.sent_by),'good');await loadV12();render()}catch(e){toast(e.message,'bad')}})}
 /* V12.31: «Comprado» (unidad + cantidad → stock + historial) y lista de pendientes para imprimir */
-function buyReq(id){const r=S.reqs.find(x=>String(x.id)===String(id));if(!r)return;closeMenu();
+function buyReq(id){if(!isSup())return;const r=S.reqs.find(x=>String(x.id)===String(id));if(!r)return;closeMenu();
   const it=r.part_id?S.inv.find(i=>String(i.id)===String(r.part_id)):null,u0=it?(UNITS.find(x=>x[2]===(it.unit||null))||UNITS[0])[0]:(/kg|kilo/i.test(r.unit||'')?'kg':/lit|^l$/i.test(r.unit||'')?'l':/metro|^m$/i.test(r.unit||'')?'m':'u');
   const d=document.createElement('div');d.id='itemMenu';d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;display:flex;align-items:flex-end;justify-content:center';d.onclick=ev=>{if(ev.target===d)closeMenu()};
   d.innerHTML=`<div class="card" style="width:100%;max-width:520px;margin:0;border-radius:18px 18px 0 0;padding-bottom:24px"><div class="title" style="font-size:18px">✅ Comprado: ${esc(r.item)}</div><div class="muted small" style="margin-bottom:8px">Pidió ${esc(nameOf(r.requested_by))}. Se suma al stock${it?' de «'+esc(it.part_name)+'»':' como repuesto nuevo'} y el pedido pasa al historial.</div>
 <div class="row"><div><label>Cantidad comprada</label><input id="bqQty" type="number" min="0" step="any" inputmode="decimal" value="${esc(String(Number(r.quantity)||1))}"></div><div><label>Unidad</label><select id="bqU" ${it?'disabled':''}>${UNITS.map(([k,l])=>`<option value="${k}" ${u0===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
 ${it?'<div class="muted small">La unidad es la del repuesto en el stock ('+unitName(it)+').</div>':''}
 <button class="btn block ok" style="margin-top:12px" onclick="buySave(this,'${esc(String(r.id))}')">➕ Sumar al stock</button><button class="btn ghost block" style="margin-top:8px" onclick="closeMenu()">Cancelar</button></div>`;document.body.append(d)}
-async function buySave(btn,id){const r=S.reqs.find(x=>String(x.id)===String(id));if(!r)return;const it=r.part_id?S.inv.find(i=>String(i.id)===String(r.part_id)):null;
+async function buySave(btn,id){if(!isSup())return;const r=S.reqs.find(x=>String(x.id)===String(id));if(!r)return;const it=r.part_id?S.inv.find(i=>String(i.id)===String(r.part_id)):null;
   const uk=$('bqU').value,unit=it?(it.unit||null):(UNITS.find(x=>x[0]===uk)||UNITS[0])[2],raw=$('bqQty').value,qty=unit?qIn({unit},raw):Number(String(raw).replace(',','.'));
   if(!Number.isInteger(qty)||qty<=0)return toast(unit?'Revisá la cantidad (ej: 5 o 2,5)':'La cantidad en unidades tiene que ser un número entero','bad');
   await busy(btn,async()=>{try{let warn='';
