@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.34';
+const VERSION='V12.35';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -263,6 +263,8 @@ async function loadMe(){const r=await api('/rest/v1/profiles?id=eq.'+myId()+'&se
 const ok_=p=>p.then(v=>({v}),e=>({e}));
 async function refreshInv(){const sec=mySec(),boss=isBoss();
   S.inv=await api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null'+(boss?'':sec?'&stock_sector=eq.'+encodeURIComponent(sec):'&stock_sector=is.null')+'&order=part_code.asc&limit=2000')}
+/* V12.35: busca un ítem recién creado por su código sin filtrar por sector (todavía no lo tiene asignado) */
+async function partByCode(code){const r=await api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null&part_code=eq.'+encodeURIComponent(code)+'&limit=1');return r&&r[0]||null}
 async function refresh(manual){
   if(!session)return;
   const b=$('syncBtn');if(manual)b.textContent='…';
@@ -321,6 +323,7 @@ function render(){
   $('app').innerHTML=(V[S.view]||vInicio)();
   afterRender[S.view]?.();
   try{machSearch()}catch(e){}
+  try{partSearch()}catch(e){}
 }
 const afterRender={};
 
@@ -554,6 +557,20 @@ function machFilter(sel,q){const words=normTxt(q).split(/\s+/).filter(Boolean),c
   if(words.length)t.querySelectorAll('optgroup').forEach(g=>{g.querySelectorAll('option').forEach(op=>{if(words.every(w=>normTxt(op.textContent+' '+g.label).includes(w)))hits.push(op.value);else op.remove()});if(!g.querySelector('option'))g.remove()});
   sel.innerHTML=t.innerHTML;if([...sel.options].some(o=>o.value===cur))sel.value=cur;
   if(hits.length===1&&sel.value!==hits[0]){sel.value=hits[0];sel.dispatchEvent(new Event('change',{bubbles:true}))}}
+/* V12.35: buscador arriba de cada lista de repuestos, igual que el de equipos. Lo ya elegido nunca se oculta. */
+const PS_ORIG=new WeakMap();
+function partSearch(){if(!S.inv.length)return;const ids=new Set(S.inv.map(i=>String(i.id)));
+  document.querySelectorAll('#app select').forEach(sel=>{if(PS_ORIG.has(sel)||sel.options.length<2||![...sel.options].some(o=>ids.has(o.value)))return;
+    PS_ORIG.set(sel,sel.innerHTML);const inp=document.createElement('input');inp.type='search';inp.className='psearch';inp.placeholder='🔎 Buscar repuesto: nombre o código';inp.style.marginBottom='6px';inp.autocomplete='off';
+    inp.oninput=()=>partFilter(sel,inp.value);const row=sel.closest('.partrow');if(row){inp.style.cssText='flex:1 0 100%;grid-column:1/-1;margin:0';row.insertBefore(inp,row.firstChild);if(getComputedStyle(row).display==='flex')row.style.flexWrap='wrap'}else sel.parentNode.insertBefore(inp,sel)})}
+function partFilter(sel,q){clearTimeout(sel._pt);const words=normTxt(q).split(/\s+/).filter(Boolean),cur=sel.value,t=document.createElement('select');t.innerHTML=PS_ORIG.get(sel);const hits=[];
+  if(words.length){t.querySelectorAll('option').forEach(op=>{if(!op.value)return;const ok=words.every(w=>normTxt(op.textContent).includes(w));if(ok){if(!op.disabled)hits.push(op.value)}else if(op.value!==cur)op.remove()});
+    t.querySelectorAll('optgroup').forEach(g=>{if(!g.querySelector('option'))g.remove()})}
+  sel.innerHTML=t.innerHTML;sel.value=cur;
+  if(hits.length===1&&cur!==hits[0]){const fire=()=>{if(!sel.isConnected)return;sel.value=hits[0];sel.dispatchEvent(new Event('change',{bubbles:true}))};
+    /* si al elegir se redibuja la pantalla, espera a que termine de escribir */
+    /render\(/.test(sel.getAttribute('onchange')||'')?sel._pt=setTimeout(fire,700):fire()}}
+function stockFilter(inp){const w=normTxt(inp.value).split(/\s+/).filter(Boolean);let n=0;document.querySelectorAll('#secStock>.list-item').forEach(d=>{const ok=w.every(x=>normTxt(d.querySelector('.title')?.textContent).includes(x));d.style.display=ok?'':'none';n+=ok});const e=$('secNone');if(e)e.style.display=n?'none':''}
 function partOptions(sel,genOnly){return `<option value="">Elegí repuesto…</option>`+movableInv().filter(i=>!genOnly||!partSec(i)).map(i=>`<option value="${i.id}" ${sel===i.id?'selected':''} ${Number(i.stock_quantity)<=0?'disabled':''}>${esc(i.part_code+' · '+i.part_name+secTag(i))} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}
 /* ===================== V12.8: STOCK POR SECTOR (Herrería y Mantenimiento edilicio) ===================== */
 const STK=[{k:'',l:'Mantenimiento',ic:'🔩'},{k:'Herrería',l:'Herrería',ic:'⚒️'},{k:'Mantenimiento edilicio',l:'Edilicio',ic:'🏢'}];
@@ -835,7 +852,7 @@ ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.p
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
-<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<div class="card">${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b>${isSup()&&Number(i.stock_quantity)>0?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px" onclick="clearStock(this,'${esc(String(i.id))}')">🧹 Limpiar</button></div>`:''}${isBoss()?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button></div>`:''}</div></div></div>`).join('')}${her?HER_REP.filter(h=>!mine.some(i=>String(i.part_name).trim().toLowerCase()===h[0].toLowerCase())).map(h=>`<div class="list-item"><div class="line"><div><div class="title">${esc(h[0])}</div><span class="badge b-urg">Sin cargar</span></div><div style="text-align:right"><b style="font-size:20px;color:#b42318">0${h[2]?' m':''}</b></div></div></div>`).join(''):''}${!mine.length&&!her?'<p class="muted">Todavía no hay nada cargado.</p>':''}</div>
+<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<input type="search" placeholder="🔎 Buscar en el stock" autocomplete="off" oninput="stockFilter(this)" style="margin-bottom:8px"><div class="card" id="secStock"><p class="muted" id="secNone" style="display:none">No hay nada con ese nombre.</p>${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b>${isSup()&&Number(i.stock_quantity)>0?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px" onclick="clearStock(this,'${esc(String(i.id))}')">🧹 Limpiar</button></div>`:''}${isBoss()?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button></div>`:''}</div></div></div>`).join('')}${her?HER_REP.filter(h=>!mine.some(i=>String(i.part_name).trim().toLowerCase()===h[0].toLowerCase())).map(h=>`<div class="list-item"><div class="line"><div><div class="title">${esc(h[0])}</div><span class="badge b-urg">Sin cargar</span></div><div style="text-align:right"><b style="font-size:20px;color:#b42318">0${h[2]?' m':''}</b></div></div></div>`).join(''):''}${!mine.length&&!her?'<p class="muted">Todavía no hay nada cargado.</p>':''}</div>
 <p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="${inPl?"S.plTab='nueva';render()":`openSecPl('${esc(sec)}')`};return false">planilla del día</a>.`}</p>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir materiales</div><div class="muted small">Le avisa al supervisor</div></div><span class="muted">›</span></div></div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>ids.has(m.part_id)).slice(0,30).map(m=>{const it=S.inv.find(x=>x.id===m.part_id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(it?.part_name||'')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.notes?' · '+esc(m.notes):''}</div></div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${esc(fq(it,m.quantity))}</span></div></div>`}).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`}
@@ -846,24 +863,26 @@ async function saveRS(btn){
     if(r.k==='edi'&&!r.mat.trim())return toast('Poné qué material es en cada renglón','bad');
     const t=rsTarget(r,sec),qty=t.cm?qIn(CM,r.q):Number(String(r.q).replace(',','.'));
     if(!Number.isInteger(qty)||qty<=0)return toast(`Revisá la cantidad de ${t.name}${t.cm?(' (en '+unitName({unit:t.unit||'cm'})+', ej: 6 o 1,5)'):' (número entero)'}`,'bad');
-    todo.push({...t,qty})}
+    todo.push({...t,qty,row:r})}
   if(!todo.length)return toast('No cargaste nada','bad');
   if(!confirm('¿Sumar al stock?\n\n'+todo.map(t=>`• ${t.cm?fq({unit:t.unit||'cm'},t.qty)+' de':t.qty+' ×'} ${t.name}`).join('\n')))return;
-  await busy(btn,async()=>{const fails=[];
+  await busy(btn,async()=>{const fails=[],bad=[];
     for(const t of todo){try{
       let it=findSecPart(sec,t.name)||S.inv.find(i=>String(i.part_code).toLowerCase()===t.code.toLowerCase()&&partSec(i)===sec);
-      if(it&&(it.unit||null)!==(t.cm?(t.unit||'cm'):null)){fails.push(t.name+': ya está cargado en '+(unitName(it))+'. Cargalo con esa unidad.');continue}
+      if(it&&(it.unit||null)!==(t.cm?(t.unit||'cm'):null)){fails.push(t.name+': ya está cargado en '+(unitName(it))+'. Cargalo con esa unidad.');bad.push(t);continue}
       if(it){await rpc('register_spare_part_movement',{p_part_id:it.id,p_movement_type:'entrada',p_quantity:t.qty,p_machine_code:null,p_machine_name:null,p_work_task_id:null,p_unit_cost:null,p_notes:RS.notes.trim()||'Carga de stock',p_original_movement_id:null});continue}
       let code=t.code,k=2;while(S.inv.some(i=>String(i.part_code).toLowerCase()===code.toLowerCase()))code=t.code+'-'+(k++);
       /* V12.22: si el código quedó ocupado por un ítem borrado, se prueba con -2, -3… */
       for(;;){try{await rpc('add_spare_part',{p_part_code:code,p_part_name:t.name,p_minimum_stock:0,p_initial_quantity:t.qty,p_storage_location:null,p_machine_code:null,p_machine_name:null});break}
         catch(e){if(/ya existe/i.test(e.message)&&k<40){code=t.code+'-'+(k++);continue}throw e}}
-      await refreshInv();it=S.inv.find(i=>String(i.part_code).toLowerCase()===code.toLowerCase());if(!it)throw Error('no se encontró después de crearlo');
-      try{await setPartMachines(it.id,[GEN])}catch{}
+      it=await partByCode(code);if(!it)throw Error('no se encontró después de crearlo');
       await setPartSector(it.id,sec);
+      try{await setPartMachines(it.id,[GEN])}catch{}
       if(t.cm)await rpc('set_spare_part_unit',{p_part_id:String(it.id),p_unit:t.unit||'cm',p_description:t.desc});
-    }catch(e){fails.push(t.name+': '+e.message)}}
-    RS=rsEmpty(sec);rsSave();await refresh();render();
+    }catch(e){fails.push(t.name+': '+e.message);bad.push(t)}}
+    /* V12.35: lo que no se pudo cargar queda escrito para no volver a tipearlo */
+    const nt=RS.notes;RS=rsEmpty(sec);if(bad.length){RS.notes=nt;bad.forEach(t=>{const o=t.row,j=o.k==='fix'?RS.rows.findIndex(x=>x.k==='fix'&&x.i===o.i):RS.rows.findIndex(x=>x.k===o.k&&!String(x.q||'').trim());j>=0?RS.rows[j]={...o}:RS.rows.push({...o})})}
+    rsSave();await refresh();render();
     if(fails.length)alert('Algunos no se pudieron cargar:\n\n'+fails.join('\n')+'\n\nAvisale al supervisor.');else toast('Stock actualizado','good')})}
 /* ===================== V12.5: INGRESO DE REPUESTOS (cualquier operario) ===================== */
 const emptyIn=()=>({u:'u',mode:'stock',part:'',qty:1,cost:'',notes:'',req:'',code:'',name:'',min:1,loc:'',sec:null,cano:false,ctipo:'Cuadrado',cmed:'',cesp:''});
