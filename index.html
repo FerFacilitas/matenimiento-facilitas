@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.35';
+const VERSION='V12.36';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -460,14 +460,15 @@ async function delNov(btn,id){const p=novOf();if(!p)return;
 /* V12.29: las terminadas salen de esta pantalla cuando se manda el informe diario (corte de las 9); quedan en el Excel */
 function lastReportCut(){const d=new Date();d.setHours(9,0,0,0);if(new Date()<d)d.setDate(d.getDate()-1);return d}
 function vTareas(){
+  if(isBoss()&&!S._tfInit){S.taskFilter='todas';S._tfInit=1} /* V12.36: jefe y supervisor arrancan viendo todo el equipo */
   let list=S.tasks;if(S.taskFilter==='mias')list=list.filter(isMine);
-  if(S.taskStatus==='activas')list=list.filter(t=>t.status!=='terminado');else list=list.filter(t=>t.status==='terminado'&&!(t.finished_at&&new Date(t.finished_at)<lastReportCut()));
+  if(S.taskStatus==='activas')list=list.filter(t=>t.status!=='terminado');else list=list.filter(t=>t.status==='terminado'&&!(t.finished_at&&new Date(t.finished_at)<(isBoss()&&S.done7?new Date(Date.now()-7*864e5):lastReportCut())));
   const order={urgente:0,alta:1,normal:2};
   if(S.taskStatus==='activas')list=[...list].sort((a,b)=>(a.status==='en_proceso'?-1:0)-(b.status==='en_proceso'?-1:0)||order[a.priority]-order[b.priority]||String(a.due_date||'9').localeCompare(String(b.due_date||'9')));
   return `<h2>Tareas</h2>
 <div class="seg"><button class="${S.taskFilter==='mias'?'on':''}" onclick="S.taskFilter='mias';render()">Mis tareas</button><button class="${S.taskFilter==='todas'?'on':''}" onclick="S.taskFilter='todas';render()">Todo el equipo</button></div>
 <div class="seg"><button class="${S.taskStatus==='activas'?'on':''}" onclick="S.taskStatus='activas';render()">Pendientes y en proceso</button><button class="${S.taskStatus==='hechas'?'on':''}" onclick="S.taskStatus='hechas';render()">Terminadas</button></div>
-${S.taskStatus==='hechas'?'<p class="muted small" style="margin-top:-4px">Acá están las terminadas desde las 9 de la mañana. Las anteriores ya salieron en el informe diario (Excel). Una tarea terminada no se puede modificar.</p>':''}
+${S.taskStatus==='hechas'?'<p class="muted small" style="margin-top:-4px">Acá están las terminadas desde las 9 de la mañana. Las anteriores ya salieron en el informe diario (Excel). Una tarea terminada no se puede modificar.</p>'+(isBoss()?`<button class="btn ghost sm" style="margin:-4px 0 10px" onclick="S.done7=!S.done7;render()">${S.done7?'Ver solo las de hoy (desde las 9)':'📅 Ver las terminadas de los últimos 7 días'}</button>`:''):''}
 ${isBoss()?`<div class="row" style="margin:0 0 12px"><button class="btn sec" onclick="go('asignar')">＋ Nueva tarea</button></div>`:''}
 ${isBoss()?backlogBox():''}
 ${list.slice(0,150).map(taskCard).join('')||'<div class="card muted">No hay tareas en esta lista.</div>'}`;
@@ -669,7 +670,7 @@ ${!lt&&D.machine&&D.machine!=='__other'&&MACHINES.some(m=>machineLabel(m)===D.ma
 ${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vinculado a: <b>${esc(lt.via_qr?'Trabajo iniciado con QR':lt.description.slice(0,60))}</b>${lt.started_at?` · ⏱ ${hhmm(taskSeconds(lt))}${lt.status==='terminado'?' (finalizado)':' (en curso: se finaliza al guardar)'}`:''}</div>`:''}
 <div class="card">
 <label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;if(!D.taskId){const t=S.tasks.find(t=>isMine(t)&&t.status!=='terminado'&&t.machine_label===this.value);if(t){D.taskId=t.id;saveDraft();return render()}}saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
-<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Portón depósito, baño planta alta…"></div>
+<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Portón depósito, baño planta alta…">${addMachBox('','D.addM=this.checked;saveDraft()','','D.addS=this.value;saveDraft()',D.addS)}</div>
 ${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc((t.via_qr?'📷 Trabajo con QR':t.description.slice(0,50))+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
 <label>Trabajo realizado / falla encontrada</label><textarea id="dDesc" oninput="D.desc=this.value;saveDraft()" placeholder="Qué falla tenía y qué se hizo">${esc(D.desc)}</textarea>
 <label>Estado</label><div class="seg" style="margin:0">${['terminado','en_proceso','pendiente'].map(s=>`<button class="${D.status===s?'on':''}" onclick="D.status='${s}';saveDraft();render()">${STATUS[s][0]}</button>`).join('')}</div>
@@ -685,6 +686,11 @@ ${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId();return `
 <button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo escrito?')){D=emptyDraft();saveDraft();render()}">Limpiar formulario</button></div>
 <div class="card"><h3>Cerrar turno</h3><p class="muted small">Registra el fin de tu turno con el aviso de arriba para el turno entrante. Si hay un trabajo cargado sin guardar, primero guardalo.</p><button class="btn sec block" onclick="closeShift(this)">🔚 Cerrar mi turno</button></div>`;
 }
+/* V12.36: equipo que no está en la lista → se agrega a Máquinas (con código y QR) al guardar */
+const machSectors=()=>[...new Set(MACHINES.map(m=>m.sector).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+const addMachBox=(chk,onChk,sel,onSel,cur)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" style="width:auto" ${chk?'id="'+chk+'"':''} checked ${onChk?'onchange="'+onChk+'"':''}> ➕ Agregar este equipo a la lista de máquinas (se le genera su código y su QR)</label><label>Sector del equipo</label><select ${sel?'id="'+sel+'"':''} ${onSel?'onchange="'+onSel+'"':''}>${machSectors().map(s=>`<option ${(cur||'Producción')===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
+async function quickMachine(name,sector){const code=await rpc('add_machine_quick',{p_name:name,p_sector:sector||null});await loadV12();const mm=MACHINES.find(x=>x.id===code);
+  if(mm)setTimeout(()=>toast('Se agregó «'+machineLabel(mm)+'» a Máquinas. Su etiqueta QR está en su ficha (🏷️ Etiqueta QR).','good'),2500);return mm?machineLabel(mm):name}
 function draftLabel(){return D.machine==='__other'?D.other.trim():D.machine}
 /* Fotos: se achican en el celular (máx. 1600 px) y se suben a Supabase Storage */
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>res(i);i.onerror=()=>{URL.revokeObjectURL(u);rej(Error('No se pudo leer la foto'))};i.src=u})}
@@ -711,7 +717,7 @@ function helpBoxReg(lt){if(S.v11Missing)return '';const prev=lt?helpersOf(lt.id)
 <div>${prev.map(u=>chip(u,false)).join('')}${sel.map(u=>chip(u,true)).join('')}</div>
 ${free.length?`<div class="row"><select id="regHelp"><option value="">Elegí operario…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sec sm" style="flex:0 0 auto" onclick="const u=$('regHelp').value;if(!u)return toast('Elegí el operario','bad');D.helpers=[...(D.helpers||[]),u];saveDraft();render()">＋ Agregar operario</button></div>`:''}`}
 async function saveWork(btn){
-  const label=draftLabel(),desc=D.desc.trim();
+  let label=draftLabel();const desc=D.desc.trim();if(D.machine==='__other'&&D.addM!==false&&!D.addS)D.addS=machSectors().includes('Producción')?'Producción':(machSectors()[0]||'');
   if(!label)return toast('Elegí el equipo','bad');if(!desc)return toast('Describí el trabajo realizado','bad');
   const parts=D.parts.filter(p=>p.id);
   for(const p of parts){const it=S.inv.find(i=>i.id===p.id),q=qIn(it,p.qty);
@@ -721,6 +727,7 @@ async function saveWork(btn){
   const m=MACHINES.find(x=>machineLabel(x)===label);
   const partsText=parts.map(p=>{const it=S.inv.find(i=>i.id===p.id);return `${it?.part_code||''} ${it?.part_name||''} x${p.qty}`.trim()}).join('; ');
   await busy(btn,async()=>{
+    if(D.machine==='__other'&&D.addM!==false&&label){try{label=await quickMachine(label,D.addS)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
     /* V12.26: si hay una tarea mía en curso en esta máquina (p. ej. iniciada con QR), el registro se vincula solo y la tarea se finaliza */
     if(!D.taskId||!S.tasks.some(t=>t.id===D.taskId)){const ct=S.tasks.find(t=>t.assigned_to===myId()&&t.status==='en_proceso'&&t.machine_label===label);if(ct)D.taskId=ct.id}
     const hl=[...new Set(D.helpers||[])],hTask=D.taskId&&S.tasks.some(t=>t.id===D.taskId)?D.taskId:'';
@@ -1388,7 +1395,7 @@ function vAsignar(){const ops=S.profiles.filter(p=>p.approved&&p.first_name);con
   return `<button class="btn ghost sm" onclick="go('tareas')">← Tareas</button><h2>Nueva tarea</h2><div class="card">
 <label>Operario <span class="muted small" style="font-weight:400">(si todavía no sabés quién, dejalo vacío y guardala en la lista)</span></label><select id="aWho"><option value="">— Sin asignar todavía —</option>${ops.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))} · ${esc(p.specialty||'')}</option>`).join('')}</select>
 <label>Equipo o instalación</label><select id="aMach" onchange="$('aOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(pre)}</select>
-<div id="aOtherBox" class="hidden"><label>¿Cuál?</label><input id="aOther"></div>
+<div id="aOtherBox" class="hidden"><label>¿Cuál?</label><input id="aOther">${addMachBox('aAddM','','aAddS','','')}</div>
 <label>Qué hay que hacer</label><textarea id="aDesc"></textarea>
 <label>📷 Fotos <span class="muted small" style="font-weight:400">(opcional, hasta 3: la falla, la pieza…)</span></label><div class="thumbs" id="aThumbs">${asgThumbs()}</div>${phBtns('aPhBtn','addAsgPhotos')}
 <div class="row"><div><label>Prioridad</label><select id="aPrio"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></div><div><label>Fecha límite</label><input id="aDue" type="date"></div></div>
@@ -1401,14 +1408,16 @@ async function addAsgPhotos(input){S.aPh=S.aPh||[];const files=[...input.files].
   for(const f of files){try{S.aPh.push(await uploadPhoto(await shrinkPhoto(f)));ok++}catch(e){toast('Foto no subida: '+e.message,'bad')}}
   if(sp)sp.textContent='📷 Sacar foto';const th=$('aThumbs');if(th)th.innerHTML=asgThumbs();if(ok)toast(ok===1?'Foto agregada':ok+' fotos agregadas','good')}
 const taskPhotos=x=>(x.photo_urls||[]).length?`<div class="thumbs" style="margin-top:6px">${x.photo_urls.map((u,i)=>`<div><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i+1}"></a></div>`).join('')}</div>`:'';
-async function saveBacklog(btn){const mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
+async function saveBacklog(btn){const mv=$('aMach').value,desc=$('aDesc').value.trim();let label=mv==='__other'?$('aOther').value.trim():mv;
   if(!desc)return toast('Escribí qué hay que hacer','bad');
-  await busy(btn,async()=>{try{await api('/rest/v1/task_backlog',{method:'POST',prefer:'return=minimal',body:{machine_label:label||null,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
+  await busy(btn,async()=>{try{if(mv==='__other'&&$('aAddM')?.checked&&label){try{label=await quickMachine(label,$('aAddS')?.value)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
+    await api('/rest/v1/task_backlog',{method:'POST',prefer:'return=minimal',body:{machine_label:label||null,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
     toast('Guardada en la lista de tareas por asignar','good');S.preMach='';S.aPh=[];await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}
   catch(e){toast(/task_backlog|schema cache|relation/i.test(e.message)?'Falta correr el SQL de la V12.12 en Supabase.':e.message,'bad')}})}
-async function assignTask(btn){const who=$('aWho').value,mv=$('aMach').value,desc=$('aDesc').value.trim();const label=mv==='__other'?$('aOther').value.trim():mv;
+async function assignTask(btn){const who=$('aWho').value,mv=$('aMach').value,desc=$('aDesc').value.trim();let label=mv==='__other'?$('aOther').value.trim():mv;
   if(!who)return toast('Elegí el operario, o tocá «Guardar en la lista sin asignar»','bad');if(!desc)return toast('Escribí qué hay que hacer','bad');
-  await busy(btn,async()=>{try{await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:label,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,status:'pendiente',...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
+  await busy(btn,async()=>{try{if(mv==='__other'&&$('aAddM')?.checked&&label){try{label=await quickMachine(label,$('aAddS')?.value)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
+    await api('/rest/v1/work_tasks',{method:'POST',prefer:'return=minimal',body:{assigned_by:myId(),assigned_to:who,machine_label:label,description:desc,priority:$('aPrio').value,due_date:$('aDue').value||null,status:'pendiente',...(S.aPh?.length?{photo_urls:S.aPh}:{})}});
     toast('Tarea asignada a '+nameOf(who),'good');S.preMach='';S.aPh=[];await refresh();go('tareas',{taskFilter:'todas',taskStatus:'activas'})}catch(e){toast(e.message,'bad')}})}
 afterRender.usuarios=async()=>{if(isSup()&&!S.emails){S.emails={};try{const r=await rpc('user_emails');S.emails=Object.fromEntries(r.map(x=>[x.id,x.email]));if(S.view==='usuarios')render()}catch{}}
   if(S.pushDev||S.v11Missing)return;try{const r=await rpc('push_status');S.pushDev=Object.fromEntries(r.map(x=>[x.user_id,x.devices]));if(S.view==='usuarios')render()}catch{S.pushDev={}}};
