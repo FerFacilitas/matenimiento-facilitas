@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.36';
+const VERSION='V12.37';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -1119,6 +1119,32 @@ function plSheet(list,sub){return {name:'Planillas Herrería-Edilicio',title:'Pl
 async function plDownload(btn){await busy(btn,async()=>{try{const f=S.plLock||S.plF||'todos',list=(S.plList||[]).filter(p=>f==='todos'||p.sector===f);
   const b=xlsx([plSheet([...list].reverse(),`${list.length} planillas · generado ${fmtDT(new Date())}`)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Planillas Herrería-Edilicio ${today()}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Excel descargado','good')}catch(e){toast(e.message,'bad')}})}
 /* ===================== PEDIDOS DE REPUESTOS E INSUMOS ===================== */
+/* V12.37: autocompletar pedidos con el stock y los pedidos anteriores de todos */
+let REQSUG=null,REQSUG_T=0,REQSUG_L=[];
+function loadReqSug(force){if(!force&&REQSUG&&Date.now()-REQSUG_T<300000)return;if(!force&&!REQSUG&&Date.now()-REQSUG_T<15000)return;REQSUG_T=Date.now();
+  api('/rest/v1/part_requests?select=kind,item,quantity,unit,machine_label,part_id,created_at&order=created_at.desc&limit=600').then(rows=>{const seen=new Set(),out=[];for(const r of rows||[]){const it=String(r.item||'').trim();if(!it)continue;const k=r.kind+'|'+normTxt(it);if(seen.has(k))continue;seen.add(k);out.push(r)}REQSUG=out;reqSugUpd()}).catch(()=>{REQSUG=REQSUG||[]})}
+function reqSugList(){const words=normTxt(PQ.item).split(/\s+/).filter(Boolean);if(!words.length)return[];
+  const hit=s=>{const tk=normTxt(s).split(/[^a-z0-9]+/).filter(Boolean);return words.every(w=>tk.some(x=>x.startsWith(w)))},out=[];
+  if(PQ.kind==='repuesto')for(const i of S.inv||[]){if(out.length>=5)break;if(hit((i.part_code||'')+' '+(i.part_name||'')))out.push({t:'inv',i})}
+  const invIds=new Set(out.map(o=>String(o.i.id)));
+  for(const r of REQSUG||[]){if(out.length>=10)break;if(r.kind!==PQ.kind)continue;if(r.part_id&&invIds.has(String(r.part_id)))continue;if(hit(r.item))out.push({t:'req',r})}
+  return out}
+function reqSugHtml(){const L=reqSugList();REQSUG_L=L;if(!L.length)return'';
+  const bs='text-align:left;justify-content:flex-start;margin:2px 0;white-space:normal;height:auto;padding:8px 10px';
+  return '<div class="muted small" style="margin-top:4px">Tocá uno para completar:</div>'+L.map((o,k)=>o.t==='inv'
+    ?`<button type="button" class="btn ghost block sm" style="${bs}" onclick="reqSugPick(${k})">📦 ${esc(o.i.part_code+' · '+o.i.part_name)} <span class="muted small">(en stock: ${fq(o.i,o.i.stock_quantity)})</span></button>`
+    :`<button type="button" class="btn ghost block sm" style="${bs}" onclick="reqSugPick(${k})">🕘 ${esc(o.r.item)} <span class="muted small">${[o.r.kind!=='service'&&o.r.quantity?(o.r.quantity+' '+(o.r.unit||'u.')).trim():'',o.r.machine_label||''].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('')}
+function reqSugUpd(){const el=document.getElementById('pqSug');if(el)el.innerHTML=reqSugHtml()}
+function reqSugPick(k){const o=REQSUG_L[k];if(!o)return;
+  if(o.t==='inv'){PQ.part=o.i.id;PQ.item='';if(!PQ.unit.trim())PQ.unit=unitName(o.i)}
+  else{const r=o.r,it=r.part_id&&(S.inv||[]).find(i=>String(i.id)===String(r.part_id));PQ.part=it?it.id:'';PQ.item=it?'':r.item;if(r.kind!=='service'){PQ.qty=r.quantity||1;PQ.unit=r.unit||''}if(r.machine_label)PQ.machine=r.machine_label}
+  render()}
+function reqItemBox(){const it=PQ.part&&(S.inv||[]).find(i=>i.id===PQ.part);
+  const lbl=PQ.kind==='service'?'Qué service o trabajo externo hace falta':PQ.kind==='insumo'?'Qué insumo hace falta':'Qué repuesto hace falta';
+  if(it)return `<label>${lbl}</label><div class="note" style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>📦 ${esc(it.part_code+' · '+it.part_name)} <span class="muted small">(hay ${fq(it,it.stock_quantity)})</span></span><button type="button" class="btn ghost sm" onclick="PQ.part='';render()">✕ Cambiar</button></div>`;
+  loadReqSug();
+  const ph=PQ.kind==='service'?'Ej: Service del compresor, rebobinado de motor…':PQ.kind==='insumo'?'Ej: Grasa grado alimenticio, electrodos 2,5 mm…':'Ej: Rodamiento 6205, correa A-42…';
+  return `<label>${lbl} <span class="muted small" style="font-weight:400">(escribí y elegí ${PQ.kind==='repuesto'?'del stock o de pedidos anteriores':'de pedidos anteriores'})</span></label><input type="search" autocomplete="off" value="${esc(PQ.item)}" oninput="PQ.item=this.value;reqSugUpd()" placeholder="${ph}"><div id="pqSug">${reqSugHtml()}</div>`}
 let PQ={kind:'repuesto',part:'',item:'',qty:1,unit:'',machine:'',urg:'normal',notes:'',photos:[]};
 function vPedidos(){
   const isOpen=r=>['pendiente','pedido'].includes(r.status);let list=S.reqs;if(S.reqF==='mios')list=list.filter(r=>r.requested_by===myId()&&isOpen(r));else if(S.reqF==='hist')list=list.filter(r=>!isOpen(r));else list=list.filter(isOpen);
@@ -1126,8 +1152,7 @@ function vPedidos(){
 ${S.v11Missing?'<div class="err" style="margin-bottom:12px">Falta instalar el SQL de la V11 en Supabase.</div>':''}
 <div class="card"><h3>Nuevo pedido</h3>
 <div class="seg" style="margin-bottom:4px"><button class="${PQ.kind==='repuesto'?'on':''}" onclick="PQ.kind='repuesto';render()">🔩 Repuesto</button><button class="${PQ.kind==='insumo'?'on':''}" onclick="PQ.kind='insumo';PQ.part='';render()">🧴 Insumo</button>${isBoss()?`<button class="${PQ.kind==='service'?'on':''}" onclick="PQ.kind='service';PQ.part='';render()">🛠 Service externo</button>`:''}</div>
-${PQ.kind==='repuesto'?`<label>Del inventario <span class="muted small" style="font-weight:400">(si está cargado)</span></label><select onchange="PQ.part=this.value;render()"><option value="">No está en la lista / es otro</option>${S.inv.map(i=>`<option value="${i.id}" ${PQ.part===i.id?'selected':''}>${esc(i.part_code+' · '+i.part_name)} (hay ${fq(i,i.stock_quantity)})</option>`).join('')}</select>`:''}
-${PQ.part?'':`<label>${PQ.kind==='service'?'Qué service o trabajo externo hace falta':PQ.kind==='insumo'?'Qué insumo hace falta':'Qué repuesto hace falta'}</label><input value="${esc(PQ.item)}" oninput="PQ.item=this.value" placeholder="${PQ.kind==='service'?'Ej: Service del compresor, rebobinado de motor, calibración de balanza…':PQ.kind==='insumo'?'Ej: Grasa grado alimenticio, electrodos 2,5 mm, WD-40…':'Ej: Rodamiento 6205 2RS, correa A-42…'}">`}
+${reqItemBox()}
 ${PQ.kind==='service'?'':`<div class="row"><div><label>Cantidad</label><input type="number" min="0" step="any" inputmode="decimal" value="${esc(PQ.qty)}" oninput="PQ.qty=this.value"></div><div><label>Unidad</label><input value="${esc(PQ.unit)}" oninput="PQ.unit=this.value" placeholder="u., kg, litros, m…"></div></div>`}
 <label>Para qué equipo (opcional)</label><select onchange="PQ.machine=this.value">${machineOptions(PQ.machine,false).replace('Elegí equipo…','General / sin equipo')}</select>
 <label>Urgencia</label><div class="seg" style="margin:0"><button class="${PQ.urg==='normal'?'on':''}" onclick="PQ.urg='normal';render()">Normal</button><button class="${PQ.urg==='urgente'?'on':''}" onclick="PQ.urg='urgente';render()">🔴 Urgente (equipo parado)</button></div>
