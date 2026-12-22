@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.37';
+const VERSION='V12.38';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -670,7 +670,7 @@ ${!lt&&D.machine&&D.machine!=='__other'&&MACHINES.some(m=>machineLabel(m)===D.ma
 ${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vinculado a: <b>${esc(lt.via_qr?'Trabajo iniciado con QR':lt.description.slice(0,60))}</b>${lt.started_at?` · ⏱ ${hhmm(taskSeconds(lt))}${lt.status==='terminado'?' (finalizado)':' (en curso: se finaliza al guardar)'}`:''}</div>`:''}
 <div class="card">
 <label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;if(!D.taskId){const t=S.tasks.find(t=>isMine(t)&&t.status!=='terminado'&&t.machine_label===this.value);if(t){D.taskId=t.id;saveDraft();return render()}}saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
-<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Portón depósito, baño planta alta…">${addMachBox('','D.addM=this.checked;saveDraft()','','D.addS=this.value;saveDraft()',D.addS)}</div>
+<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Bomba de agua, extractor… o un lugar: baño planta alta">${addMachBox('','D.addM=this.checked;saveDraft()','','D.addS=this.value;saveDraft()',D.addS,D.addM===true)}</div>
 ${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc((t.via_qr?'📷 Trabajo con QR':t.description.slice(0,50))+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
 <label>Trabajo realizado / falla encontrada</label><textarea id="dDesc" oninput="D.desc=this.value;saveDraft()" placeholder="Qué falla tenía y qué se hizo">${esc(D.desc)}</textarea>
 <label>Estado</label><div class="seg" style="margin:0">${['terminado','en_proceso','pendiente'].map(s=>`<button class="${D.status===s?'on':''}" onclick="D.status='${s}';saveDraft();render()">${STATUS[s][0]}</button>`).join('')}</div>
@@ -688,7 +688,7 @@ ${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId();return `
 }
 /* V12.36: equipo que no está en la lista → se agrega a Máquinas (con código y QR) al guardar */
 const machSectors=()=>[...new Set(MACHINES.map(m=>m.sector).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
-const addMachBox=(chk,onChk,sel,onSel,cur)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" style="width:auto" ${chk?'id="'+chk+'"':''} checked ${onChk?'onchange="'+onChk+'"':''}> ➕ Agregar este equipo a la lista de máquinas (se le genera su código y su QR)</label><label>Sector del equipo</label><select ${sel?'id="'+sel+'"':''} ${onSel?'onchange="'+onSel+'"':''}>${machSectors().map(s=>`<option ${(cur||'Producción')===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
+const addMachBox=(chk,onChk,sel,onSel,cur,on)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" style="width:auto" ${chk?'id="'+chk+'"':''} ${on?'checked':''} ${onChk?'onchange="'+onChk+'"':''}> ➕ Es un equipo nuevo: agregarlo a la lista de máquinas (se le genera su código y su QR). <b>No lo tildes si es un lugar</b> (baño, depósito, pared…)</label><label>Sector del equipo</label><select ${sel?'id="'+sel+'"':''} ${onSel?'onchange="'+onSel+'"':''}>${machSectors().map(s=>`<option ${(cur||'Producción')===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
 async function quickMachine(name,sector){const code=await rpc('add_machine_quick',{p_name:name,p_sector:sector||null});await loadV12();const mm=MACHINES.find(x=>x.id===code);
   if(mm)setTimeout(()=>toast('Se agregó «'+machineLabel(mm)+'» a Máquinas. Su etiqueta QR está en su ficha (🏷️ Etiqueta QR).','good'),2500);return mm?machineLabel(mm):name}
 function draftLabel(){return D.machine==='__other'?D.other.trim():D.machine}
@@ -717,7 +717,7 @@ function helpBoxReg(lt){if(S.v11Missing)return '';const prev=lt?helpersOf(lt.id)
 <div>${prev.map(u=>chip(u,false)).join('')}${sel.map(u=>chip(u,true)).join('')}</div>
 ${free.length?`<div class="row"><select id="regHelp"><option value="">Elegí operario…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sec sm" style="flex:0 0 auto" onclick="const u=$('regHelp').value;if(!u)return toast('Elegí el operario','bad');D.helpers=[...(D.helpers||[]),u];saveDraft();render()">＋ Agregar operario</button></div>`:''}`}
 async function saveWork(btn){
-  let label=draftLabel();const desc=D.desc.trim();if(D.machine==='__other'&&D.addM!==false&&!D.addS)D.addS=machSectors().includes('Producción')?'Producción':(machSectors()[0]||'');
+  let label=draftLabel();const desc=D.desc.trim();if(D.machine==='__other'&&D.addM===true&&!D.addS)D.addS=machSectors().includes('Producción')?'Producción':(machSectors()[0]||'');
   if(!label)return toast('Elegí el equipo','bad');if(!desc)return toast('Describí el trabajo realizado','bad');
   const parts=D.parts.filter(p=>p.id);
   for(const p of parts){const it=S.inv.find(i=>i.id===p.id),q=qIn(it,p.qty);
@@ -727,7 +727,7 @@ async function saveWork(btn){
   const m=MACHINES.find(x=>machineLabel(x)===label);
   const partsText=parts.map(p=>{const it=S.inv.find(i=>i.id===p.id);return `${it?.part_code||''} ${it?.part_name||''} x${p.qty}`.trim()}).join('; ');
   await busy(btn,async()=>{
-    if(D.machine==='__other'&&D.addM!==false&&label){try{label=await quickMachine(label,D.addS)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
+    if(D.machine==='__other'&&D.addM===true&&label){try{label=await quickMachine(label,D.addS)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
     /* V12.26: si hay una tarea mía en curso en esta máquina (p. ej. iniciada con QR), el registro se vincula solo y la tarea se finaliza */
     if(!D.taskId||!S.tasks.some(t=>t.id===D.taskId)){const ct=S.tasks.find(t=>t.assigned_to===myId()&&t.status==='en_proceso'&&t.machine_label===label);if(ct)D.taskId=ct.id}
     const hl=[...new Set(D.helpers||[])],hTask=D.taskId&&S.tasks.some(t=>t.id===D.taskId)?D.taskId:'';
