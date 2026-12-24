@@ -149,7 +149,7 @@ table.mini th{font-size:12px;color:var(--mut);text-transform:uppercase}
 /* V12.26: el espacio de abajo se ajusta al alto real de la barra (antes la barra tapaba el botón de guardar) */
 addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('nav'),a=document.getElementById('app');if(!n||!a||!window.ResizeObserver)return;new ResizeObserver(()=>{a.style.paddingBottom=(n.offsetHeight?n.offsetHeight+28:92)+'px'}).observe(n)});
 /* ===================== CONFIGURACIÓN ===================== */
-const VERSION='V12.38';
+const VERSION='V12.39';
 const PM_ON=false; // V12.10: preventivos ocultos por ahora (los datos siguen guardados)
 const SB_URL='https://kuvzvpzqsjwpiekrxnxe.supabase.co';
 const SB_KEY='sb_publishable_QxeMLHdos-tz7ArSVw_ZSg_1j_4tmXa'; // clave pública (no es de administrador)
@@ -277,6 +277,7 @@ async function refresh(manual){
       parts:api('/rest/v1/shift_parts?select=*'+(boss?'':sec?`&user_id=eq.${me}&created_at=gte.${since}`:`&created_at=gte.${wk}`)+'&order=created_at.desc&limit='+(boss?150:60)),
       inv:api('/rest/v1/spare_parts_inventory?select=*&deleted_at=is.null'+(boss?'':sec?'&stock_sector=eq.'+encodeURIComponent(sec):'&stock_sector=is.null')+'&order=part_code.asc&limit=2000'),
       moves:api('/rest/v1/spare_parts_movements?select=*&order=created_at.desc&limit='+(boss?300:sec?200:300)),
+      loads:ok_(api('/rest/v1/spare_parts_movements?select=part_id,performed_by,created_at,quantity&movement_type=eq.entrada&order=created_at.desc&limit=1000')),
       crit:sec?null:ok_(api('/rest/v1/machine_criticality?select=*')),
       pm:sec?null:ok_(api('/rest/v1/spare_part_machines?select=part_id,machine_code&limit=20000')),
       hist:sec?null:ok_(boss?loadHist(true):api('/rest/v1/machine_history?select=*&order=event_date.desc.nullslast,created_at.desc&limit=500')),
@@ -288,6 +289,7 @@ async function refresh(manual){
     let {profiles,tasks,parts,inv,moves}=R;
     /* V12.28: cada uno ve los movimientos de todos, pero solo de los repuestos que le corresponden (operarios: Mantenimiento; herrero/edilicio: su sector) */
     if(!boss){const ids=new Set(inv.map(i=>i.id));moves=moves.filter(m=>ids.has(m.part_id)||m.performed_by===me)}
+    if(!R.loads.e){const o={};R.loads.v.forEach(m=>(o[m.part_id]??=[]).push(m));S.loads=o}
     if(R.crit){if(R.crit.e)S.critMissing=true;else{S.crit=Object.fromEntries(R.crit.v.map(r=>[r.machine_code,r]));S.critMissing=false}}
     if(R.pm&&R.hist){if(R.pm.e||R.hist.e)S.v124Missing=true;else{const o={};R.pm.v.forEach(r=>(o[r.part_id]??=[]).push(r.machine_code));S.partMach=o;S.hist=R.hist.v;S.v124Missing=false}}
     if(R.backlog){S.backlog=R.backlog.e?[]:R.backlog.v;S.blMissing=!!R.backlog.e}
@@ -445,7 +447,7 @@ function vNovedad(){const p=novOf();const back=`<button class="btn ghost sm" onc
 <div class="line"><div><div class="title">${esc(p.machine_label||'Cierre de turno')}</div><div class="muted small">${esc(nameOf(p.user_id))} · ${fmtDT(p.created_at)}</div></div>${badge(STATUS,p.status)}</div>
 ${p.status!=='cierre'||p.description!=='Cierre de turno'?`<p style="margin:8px 0 0;white-space:pre-wrap">${esc(p.description)}</p>`:''}
 ${t&&helpersOf(t.id).length?`<p class="muted small" style="margin:6px 0 0">👥 Con: ${esc(helpersOf(t.id).map(nameOf).join(', '))}</p>`:''}
-${t&&t.started_at?`<p class="muted small" style="margin:6px 0 0">⏱ Tiempo trabajado: <b>${hhmm(taskSeconds(t))}</b>${t.description&&!t.via_qr?' · Tarea: '+esc(t.description.slice(0,80)):''}</p>`:''}
+${t&&t.started_at?`<p class="muted small" style="margin:6px 0 0">⏱ Tiempo trabajado: <b>${hhmm(taskSeconds(t))}</b>${t.manual_time?' · ✍️ cargado a mano ('+esc(t.manual_reason||'')+')':''}${t.description&&!t.via_qr?' · Tarea: '+esc(t.description.slice(0,80)):''}</p>`:''}
 ${p.spare_parts?`<p class="muted small" style="margin:6px 0 0">🔩 ${esc(p.spare_parts)}</p>`:''}
 ${p.photo_urls?.length?`<div class="thumbs">${p.photo_urls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="Foto"></a>`).join('')}</div>`:''}
 ${p.handover_notes?`<div class="note">➡️ Para el siguiente turno: ${esc(p.handover_notes)}</div>`:''}
@@ -494,10 +496,10 @@ function taskCard(t){
   const free=S.profiles.filter(p=>p.approved&&p.first_name&&p.id!==t.assigned_to&&!hs.includes(p.id));
   const helpBox=canHelp&&t.status!=='terminado'&&!S.v11Missing&&free.length?`<details style="margin-top:8px"><summary>👥 Sumar compañero que ayudó</summary><div class="row" style="margin-top:8px"><select id="hp_${t.id}"><option value="">Elegí compañero…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sm" style="flex:0 0 auto" onclick="addHelper(this,'${t.id}')">Sumar</button></div></details>`:'';
   return `<div class="card ${t.priority==='urgente'?'urgent':t.priority==='alta'?'alta':'accent'}">
-<div class="line"><div>${t.is_emergency?'<span class="badge b-em">🚨 EMERGENCIA</span> ':''}${t.via_qr?'<span class="badge" style="background:#fff3cd;color:#7a5d00">📷 Por QR</span> ':''}<div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')} ${critBadge((t.machine_label||'').split(' · ')[0],true)}</div></div><div style="text-align:right">${badge(STATUS,t.status)}<br>${t.priority!=='normal'?badge(PRIO,t.priority):''}</div></div>
+<div class="line"><div>${t.is_emergency?'<span class="badge b-em">🚨 EMERGENCIA</span> ':''}${t.via_qr?'<span class="badge" style="background:#fff3cd;color:#7a5d00">📷 Por QR</span> ':''}${t.manual_time?'<span class="badge" style="background:#ffe4cc;color:#8a3b00">✍️ Cargado a mano</span> ':''}<div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')} ${critBadge((t.machine_label||'').split(' · ')[0],true)}</div></div><div style="text-align:right">${badge(STATUS,t.status)}<br>${t.priority!=='normal'?badge(PRIO,t.priority):''}</div></div>
 <div class="muted small" style="margin-top:6px">👤 ${esc(nameOf(t.assigned_to))}${t.is_emergency?' · cargada por el operario':t.via_qr?' · iniciado con QR':' · asignó '+esc(nameOf(t.assigned_by))}${t.due_date?` · <span style="${overdue?'color:#b42318;font-weight:700':''}">límite ${fmtD(t.due_date)}${overdue?' (vencida)':''}</span>`:''}</div>
 ${taskPhotos(t)}
-${t.started_at?`<div class="muted small">⏱ ${hhmm(taskSeconds(t))} efectivos${paused?' · <b>en pausa</b>':''}${t.finished_at?' · terminó '+fmtDT(t.finished_at):''}</div>`:''}
+${t.started_at?`<div class="muted small">⏱ ${hhmm(taskSeconds(t))} efectivos${paused?' · <b>en pausa</b>':''}${t.finished_at?' · terminó '+fmtDT(t.finished_at):''}${t.manual_reason?' · motivo: '+esc(t.manual_reason):''}</div>`:''}
 ${hs.length?`<div class="helpers">👥 Con: ${hs.map(u=>`${esc(nameOf(u))}${canHelp&&t.status!=='terminado'?`<button class="x" onclick="removeHelper(this,'${t.id}','${u}')" aria-label="Quitar">×</button>`:''}`).join(', ')}${helper?' <b>(vos ayudás en esta)</b>':''}</div>`:''}
 ${btns?`<div class="actions">${btns}</div>`:''}${helpBox}</div>`}
 async function addHelper(btn,id){const u=$('hp_'+id)?.value;if(!u)return toast('Elegí el compañero','bad');
@@ -532,17 +534,23 @@ async function saveEmergency(btn){const label=E.machine==='__other'?E.other.trim
 async function taskAct(btn,id,action){
   const labels={iniciar:'Iniciar',pausar:'Pausar',reanudar:'Reanudar',finalizar:'Finalizar'};
   if(action==='finalizar'&&!confirm('¿Finalizar este trabajo? Después podés registrar el detalle y los repuestos usados.'))return;
-  await busy(btn,async()=>{try{const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:action});
+  await busy(btn,async()=>{try{if(action==='reanudar'&&!await freeClock(id))return;const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:action});
     const i=S.tasks.findIndex(t=>t.id===id);if(i>=0&&r)S.tasks[i]=Array.isArray(r)?r[0]:r;toast(labels[action]+': listo','good');
     if(action==='finalizar'&&confirm('¿Querés registrar ahora el trabajo realizado y los repuestos usados?'))return startDraftFromTask(id);render()}
   catch(e){toast(e.message,'bad')}});
 }
 
 /* ===================== REGISTRAR TRABAJO ===================== */
-const emptyDraft=()=>({machine:'',other:'',taskId:'',desc:'',status:'terminado',parts:[],next:'',photos:[],helpers:[]});
+const emptyDraft=()=>({machine:'',other:'',taskId:'',desc:'',status:'terminado',parts:[],next:'',photos:[],helpers:[],manual:null});
 let D={...emptyDraft(),...(store.get('mat10_draft',null)||{})};
 const saveDraft=()=>store.set('mat10_draft',D);
+/* V12.39: un borrador por trabajo, para no perder lo escrito al pausar uno y empezar otro */
+function stashDraft(){if(!D.taskId)return;const a=store.get('mat39_drafts',{});a[D.taskId]={...D,manual:null};const k=Object.keys(a);while(k.length>10)delete a[k.shift()];store.set('mat39_drafts',a)}
+function takeDraft(id){return store.get('mat39_drafts',{})[id]||null}
+function dropDraft(id){const a=store.get('mat39_drafts',{});delete a[id];store.set('mat39_drafts',a)}
 function startDraftFromTask(id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
+  if(D.taskId===id){D.manual=null;saveDraft();return go('registrar')}
+  stashDraft();const old=takeDraft(id);if(old){D={...emptyDraft(),...old};saveDraft();return go('registrar')}
   const m=MACHINES.find(m=>machineLabel(m)===t.machine_label);
   D={...emptyDraft(),taskId:id,machine:m?machineLabel(m):(t.machine_label?'__other':''),other:m?'':(t.machine_label||''),status:t.status==='terminado'?'terminado':'en_proceso'};saveDraft();go('registrar')}
 function machineOptions(sel,withOther=true){const groups={};MACHINES.forEach(m=>(groups[m.sector]??=[]).push(m));
@@ -579,6 +587,14 @@ const partSec=i=>i?.stock_sector||'';
 const secInfo=k=>STK.find(x=>x.k===(k||''))||STK[0];
 const mySec=()=>STK.some(x=>x.k&&x.k===S.me?.specialty)?S.me.specialty:'';
 const canMovePart=i=>!partSec(i)||isBoss()||mySec()===partSec(i);
+/* V12.39: orden de la lista (A–Z o por fecha de carga; cada uno elige y queda guardado en su equipo) y quién cargó cada repuesto */
+const loadsOf=i=>(S.loads||{})[i.id]||[];
+const loadDate=i=>new Date(loadsOf(i)[0]?.created_at||i.created_at||0).getTime();
+const partOrd=()=>store.get('mat39_ord','az');
+const sortParts=l=>[...l].sort((a,b)=>(partOrd()==='fecha'?loadDate(b)-loadDate(a):0)||String(a.part_name).localeCompare(String(b.part_name),'es',{numeric:true,sensitivity:'base'}));
+const ordSeg=()=>`<div class="seg" style="margin-bottom:8px">${[['az','🔤 Alfabético'],['fecha','📅 Por fecha de carga']].map(([k,l])=>`<button class="${partOrd()===k?'on':''}" onclick="store.set('mat39_ord','${k}');render()">${l}</button>`).join('')}</div>`;
+const loadRow=(i,m)=>`<b>${esc(nameOf(m.performed_by))}</b> · ${fmtDT(m.created_at)} · +${esc(fq(i,m.quantity))}`;
+const loadInfo=i=>{const l=loadsOf(i);if(!l.length)return '';return `<div class="muted small" style="margin-top:4px">📥 ${l.length>1?'Última carga':'Cargó'}: ${loadRow(i,l[0])}</div>${l.length>1?`<details class="muted small"><summary>Ver las ${l.length} cargas</summary>${l.map(m=>`<div style="padding:3px 0">${loadRow(i,m)}</div>`).join('')}</details>`:''}`};
 const movableInv=()=>S.inv.filter(canMovePart);
 const isCm=i=>i?.unit==='cm'||i?.unit==='cl'||i?.unit==='ckg'; /* V12.31: también kg (ckg) */
 const UNITS=[['u','Unidades',null],['kg','Kg','ckg'],['l','Litros','cl'],['m','Metros','cm']];
@@ -634,14 +650,28 @@ function workBanner(){if(S.view==='registrar')return '';const aw=activeWork();
 <button class="btn block" style="margin-top:10px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="openWork('${t.id}')">💾 GUARDAR Y FINALIZAR TAREA</button></div>`).join(''):startBtn()}
 function openWork(id){if(mySec())return plFromTask(id);if(D.taskId!==id)startDraftFromTask(id);else go('registrar');D.status='terminado';saveDraft();render()}
 async function startQrWorkBtn(btn,code){const m=MACHINES.find(x=>x.id===code);if(!m)return;await busy(btn,()=>startQrWork(m))}
-async function startQrWork(m){const label=machineLabel(m);
-  try{const id=await rpc('start_qr_work',{p_machine_label:label});await refresh();
-    const t=S.tasks.find(x=>x.id===id);D={...(D.taskId===id?D:emptyDraft()),taskId:id,machine:label,other:'',status:'terminado'};saveDraft();
-    toast(`▶ Trabajo iniciado en ${m.id}. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.`,'good');go('registrar')}
-  catch(e){if(/start_qr_work|schema cache/i.test(e.message)){D.machine=label;D.other='';saveDraft();toast('Falta correr el SQL de la V12.12: se completó solo la máquina.','bad');return go('registrar')}toast(e.message,'bad');go('registrar')}}
+/* V12.39: un solo reloj corriendo por persona. Si hay otro trabajo en curso, ofrece pausarlo. */
+async function freeClock(exceptId){if(mySec())return true;
+  for(const t of activeWork().filter(t=>!t.paused_at&&t.id!==exceptId)){
+    if(!confirm(`Ya estás trabajando en «${t.machine_label||t.description}» (${hhmm(taskSeconds(t))}).\n\n¿Lo pausás y empezás el otro? Lo que escribiste queda guardado.`)){return false}
+    const r=await rpc('maintenance_task_action',{p_task_id:t.id,p_action:'pausar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===t.id);if(i>=0&&nt)S.tasks[i]=nt}
+  return true}
+const startQrWork=m=>startLabel(machineLabel(m));
+async function startLabel(label){
+  try{const same=activeWork().find(t=>t.machine_label===label);if(!await freeClock(same?.id))return go('registrar');
+    const id=await rpc('start_qr_work',{p_machine_label:label});await refresh();
+    const t=S.tasks.find(x=>x.id===id),m=MACHINES.find(x=>machineLabel(x)===label);if(!t)throw Error('El trabajo empezó, pero no se pudo mostrar. Tocá ↻ y abrilo desde Tareas.');
+    if(D.taskId!==id){stashDraft();const old=takeDraft(id);D=old?{...emptyDraft(),...old}:D.taskId?emptyDraft():{...D}}
+    D={...D,taskId:id,machine:m?label:'__other',other:m?'':label,addM:false,manual:null,status:'terminado'};saveDraft();
+    toast(`▶ Trabajo iniciado en ${m?m.id:label}. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.`,'good');go('registrar')}
+  catch(e){toast(e.message,'bad');go('registrar')}}
+async function startPicked(btn){let label=draftLabel();if(!label)return toast('Elegí el equipo o el lugar','bad');
+  await busy(btn,async()=>{if(D.machine==='__other'&&D.addM===true){try{label=await quickMachine(label,D.addS||defSector())}catch(e){return toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
+    await startLabel(label)})}
+const defSector=()=>machSectors().includes('Producción')?'Producción':(machSectors()[0]||'');
 /* V12.25: EMPEZAR TRABAJO desde una tarea asignada: abre Registrar trabajo operario, o la planilla de Herrería / Edilicio */
 async function startWork(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
-  await busy(btn,async()=>{try{if(t.status==='pendiente'){const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}}catch(e){return toast(e.message,'bad')}
+  await busy(btn,async()=>{try{if(t.status==='pendiente'){if(!await freeClock(id))return;const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}}catch(e){return toast(e.message,'bad')}
     if(mySec())return plFromTask(id);
     startDraftFromTask(id);D.status='terminado';saveDraft();toast('▶ Empezaste la tarea. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.','good');render()})}
 function plFromTask(id){const t=S.tasks.find(x=>x.id===id),sec=mySec();if(!t||!sec)return;if(!PL||PL.sec!==sec)PL=plEmpty(sec);
@@ -649,31 +679,57 @@ function plFromTask(id){const t=S.tasks.find(x=>x.id===id),sec=mySec();if(!t||!s
   plSave();S.plTab='nueva';toast('▶ Empezaste la tarea. Anotá lo que hiciste en tu planilla: al guardarla, la tarea se finaliza.','good');go('planilla',{plLock:sec})}
 async function startTask(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
   if(btn&&!confirm(`¿Empezar «${t.description.slice(0,60)}» sin escanear el QR?`))return;
-  const run=async()=>{try{if(t.status==='pendiente'){const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}
+  const run=async()=>{try{if(t.status==='pendiente'){if(!await freeClock(id))return go('tareas');const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'iniciar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt}
       startDraftFromTask(id);D.status='terminado';saveDraft();toast('▶ Empezaste la tarea. Cuando termines, completá y tocá GUARDAR Y FINALIZAR TAREA.','good');render()}
     catch(e){toast(e.message,'bad');go('tareas')}};
   btn?await busy(btn,run):await run()}
 async function finishWork(btn,id){const t=S.tasks.find(x=>x.id===id);if(!t)return;
   if(!confirm(`¿Finalizar el trabajo en ${t.machine_label||'la máquina'}?\n\nLlevás ${hhmm(taskSeconds(t))}. Después completás qué hiciste, repuestos y fotos.`))return;
-  await busy(btn,async()=>{try{if(t.paused_at)await rpc('maintenance_task_action',{p_task_id:id,p_action:'reanudar'});
-    const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'finalizar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt;
+  await busy(btn,async()=>{try{const r=await rpc('maintenance_task_action',{p_task_id:id,p_action:'finalizar'});const nt=Array.isArray(r)?r[0]:r;const i=S.tasks.findIndex(x=>x.id===id);if(i>=0&&nt)S.tasks[i]=nt;
     toast(`⏹ Trabajo finalizado: ${hhmm(taskSeconds(nt||t))}. Completá el registro.`,'good');
     if(D.taskId===id){D.status='terminado';saveDraft();go('registrar')}else startDraftFromTask(id)}
   catch(e){toast(e.message,'bad')}})}
-function vRegistrar(){
-  const myTasks=S.tasks.filter(t=>isMine(t)&&(t.status!=='terminado'||t.id===D.taskId)).slice(0,40);
-  const lt=S.tasks.find(t=>t.id===D.taskId);
-  return `<h2>Registrar trabajo operario</h2>
-${workBanner()}
-<button class="btn block" style="margin-bottom:12px;min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="S.scanFor='registrar';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button>
-${!lt&&D.machine&&D.machine!=='__other'&&MACHINES.some(m=>machineLabel(m)===D.machine)?`<div class="card" style="border:2px dashed #f0c419;background:#fffbea"><div class="small">⚠️ Elegiste <b>${esc(D.machine)}</b> pero el trabajo <b>todavía no empezó</b> (no corre el reloj).</div><button class="btn block" style="margin-top:8px;min-height:56px;font-size:17px;background:#f0c419;color:#3d2e00" onclick="startQrWorkBtn(this,'${esc((MACHINES.find(m=>machineLabel(m)===D.machine)||{}).id||'')}')">▶ EMPEZAR AHORA EN ESTA MÁQUINA</button></div>`:''}
-${lt?`<div class="info" style="margin-bottom:8px">🔗 Este registro queda vinculado a: <b>${esc(lt.via_qr?'Trabajo iniciado con QR':lt.description.slice(0,60))}</b>${lt.started_at?` · ⏱ ${hhmm(taskSeconds(lt))}${lt.status==='terminado'?' (finalizado)':' (en curso: se finaliza al guardar)'}`:''}</div>`:''}
-<div class="card">
-<label>Equipo o instalación <span class="muted small" style="font-weight:400">(se completa solo al escanear, o elegilo de la lista)</span></label><select id="dMachine" onchange="D.machine=this.value;if(!D.taskId){const t=S.tasks.find(t=>isMine(t)&&t.status!=='terminado'&&t.machine_label===this.value);if(t){D.taskId=t.id;saveDraft();return render()}}saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
-<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Bomba de agua, extractor… o un lugar: baño planta alta">${addMachBox('','D.addM=this.checked;saveDraft()','','D.addS=this.value;saveDraft()',D.addS,D.addM===true)}</div>
-${myTasks.length?`<label>¿Corresponde a una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft()"><option value="">No, es un trabajo no programado</option>${myTasks.map(t=>`<option value="${t.id}" ${D.taskId===t.id?'selected':''}>${esc((t.via_qr?'📷 Trabajo con QR':t.description.slice(0,50))+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
+/* V12.39: sin inicio no hay formulario. Primero se empieza (QR, lista o tarea asignada); si ya se hizo, se carga a mano con horario y motivo. */
+function vRegistrar(){const lt=S.tasks.find(t=>t.id===D.taskId);
+  return `<h2>Registrar trabajo operario</h2>`+(D.manual?vRegForm(lt,D.manual):lt&&lt.started_at?vRegForm(lt,null):vRegStart())}
+function machPick(onPick){return `<select id="dMachine" onchange="D.machine=this.value;saveDraft();$('dOtherBox').classList.toggle('hidden',this.value!=='__other')">${machineOptions(D.machine)}</select>
+<div id="dOtherBox" class="${D.machine==='__other'?'':'hidden'}"><label>¿Cuál?</label><input id="dOther" value="${esc(D.other)}" oninput="D.other=this.value;saveDraft()" placeholder="Ej: Bomba de agua, extractor… o un lugar: baño planta alta">${addMachBox('','D.addM=this.checked;saveDraft()','','D.addS=this.value;saveDraft()',D.addS,D.addM===true)}</div>`}
+function vRegStart(){const act=activeWork(),pend=S.tasks.filter(t=>t.assigned_to===myId()&&t.status==='pendiente').slice(0,20),Y='background:#f0c419;color:#3d2e00';
+  return `${act.map(t=>`<div class="card" style="border:3px solid #f0c419;background:#fffbea"><div class="title">${t.paused_at?'⏸ En pausa':'⏱ Trabajando'}: ${esc(t.machine_label||t.description)}</div><div class="muted small">desde ${fmtDT(t.started_at)} · <b>${hhmm(taskSeconds(t))}</b></div>
+<button class="btn block" style="margin-top:10px;min-height:56px;font-size:17px;${Y}" onclick="openWork('${t.id}')">💾 COMPLETAR Y FINALIZAR</button>
+<button class="btn ghost block sm" onclick="taskAct(this,'${t.id}','${t.paused_at?'reanudar':'pausar'}')">${t.paused_at?'▶ Reanudar':'⏸ Pausar'}</button></div>`).join('')}
+<div class="info" style="margin-bottom:12px"><b>Primero empezá el trabajo.</b> Cuando empieza a correr el reloj, se abre el formulario para anotar qué hiciste.</div>
+<button class="btn block" style="margin-bottom:12px;min-height:64px;font-size:18px;${Y}" onclick="S.scanFor='registrar';go('escanear')">📷 ESCANEAR Y EMPEZAR TRABAJO</button>
+${pend.length?`<div class="card"><h3>📋 Tus tareas asignadas</h3>${pend.map(t=>`<div class="list-item"><div class="title">${esc(t.description)}</div><div class="muted small">${esc(t.machine_label||'Sin equipo')}</div><button class="btn block sm" style="margin-top:6px;${Y}" onclick="startWork(this,'${t.id}')">▶ Empezar esta tarea</button></div>`).join('')}</div>`:''}
+<div class="card"><h3>Sin QR</h3><label>Equipo, instalación o lugar</label>${machPick()}
+<button class="btn block" style="margin-top:12px;min-height:56px;font-size:17px;${Y}" onclick="startPicked(this)">▶ EMPEZAR TRABAJO</button></div>
+<button class="btn ghost block" onclick="manualOn()">✍️ Ya lo hice y no pude iniciarlo</button><p class="muted small" style="text-align:center;margin:4px 0 0">Solo para emergencias, o si no tenías celular o señal.</p>
+<div class="card" style="margin-top:12px"><h3>Cerrar turno</h3><label>Aviso para el siguiente turno (opcional)</label><textarea style="min-height:64px" oninput="D.next=this.value;saveDraft()" placeholder="Qué quedó pendiente, qué hay que vigilar…">${esc(D.next)}</textarea><p class="muted small">Para cerrar el turno no puede quedar un trabajo con el reloj corriendo: finalizalo o pausalo.</p><button class="btn sec block" onclick="closeShift(this)">🔚 Cerrar mi turno</button></div>`}
+/* «Me olvidé» solo vale para corregir un reloj que quedó corriendo, no para cargar un trabajo que nunca se empezó */
+const manWhys=lt=>[...(lt?.started_at?['Me olvidé de finalizar']:[]),'Emergencia: había que arreglar ya','No tenía el celular o estaba sin batería','Sin señal o no andaba la app'];
+function manualOn(){D.manual={day:today(),ini:'',fin:'',why:''};D.status='terminado';saveDraft();render();window.scrollTo(0,0)}
+function manualOff(){D.manual=null;saveDraft();render()}
+function leaveForm(){stashDraft();D=emptyDraft();saveDraft();render();window.scrollTo(0,0)}
+/* Horario a mano: si el fin es «menor» que el inicio, pasó la medianoche */
+function manTimes(m){if(!m||!m.ini||!m.fin)return null;const a=new Date(m.day+'T'+m.ini+':00-03:00');let b=new Date(m.day+'T'+m.fin+':00-03:00');if(b<=a)b=new Date(+b+864e5);return {a,b,secs:(b-a)/1000}}
+function manShow(){const e=$('manDur'),x=manTimes(D.manual);if(e)e.textContent=x?'Duración: '+hhmm(x.secs)+(fmtD(x.a.toLocaleDateString('en-CA'))!==fmtD(x.b.toLocaleDateString('en-CA'))?' (terminó al día siguiente)':''):''}
+function manBox(m,lt){const y=new Date(Date.now()-864e5).toLocaleDateString('en-CA'),days=[[today(),'Hoy'],[y,'Ayer']];
+  if(lt?.started_at){const d=new Date(lt.started_at).toLocaleDateString('en-CA');if(!days.some(x=>x[0]===d))days.push([d,fmtD(d)])}
+  return `<div style="border:2px dashed #f0c419;background:#fffbea;border-radius:12px;padding:12px;margin-bottom:8px"><b>✍️ Horario cargado a mano</b><p class="muted small" style="margin:4px 0 0">Poné las horas reales. Queda marcado como «cargado a mano» en el informe del supervisor.</p>
+<label>¿Qué día empezaste?</label><select onchange="D.manual.day=this.value;saveDraft();manShow()">${days.map(([v,l])=>`<option value="${v}" ${m.day===v?'selected':''}>${l}</option>`).join('')}</select>
+<div class="row"><div><label>Empecé a las</label><input id="manIni" type="time" value="${esc(m.ini)}" oninput="D.manual.ini=this.value;saveDraft();manShow()"></div><div><label>Terminé a las</label><input id="manFin" type="time" value="${esc(m.fin)}" oninput="D.manual.fin=this.value;saveDraft();manShow()"></div></div>
+<p class="small" id="manDur" style="margin:6px 0 0;font-weight:700"></p>
+<label>${lt?.started_at?'¿Por qué hay que corregir las horas?':'¿Por qué no lo iniciaste en el momento?'}</label><select id="manWhy" onchange="D.manual.why=this.value;saveDraft()"><option value="">Elegí el motivo…</option>${manWhys(lt).map(w=>`<option ${m.why===w?'selected':''}>${w}</option>`).join('')}</select></div>`}
+afterRender.registrar=()=>manShow();
+function vRegForm(lt,man){const pend=S.tasks.filter(t=>t.assigned_to===myId()&&t.status==='pendiente').slice(0,40),own=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId(),run=own&&!man,Y='background:#f0c419;color:#3d2e00';
+  return `${man?`<button class="btn ghost sm" onclick="manualOff()">← Volver</button>`:`<button class="btn ghost sm" onclick="leaveForm()">← Otros trabajos</button>`}
+<div class="card" style="margin-top:8px">
+${man?manBox(man,lt):`<div class="info" style="margin-bottom:8px">${lt.status==='terminado'?'⏹ Terminado':lt.paused_at?'⏸ En pausa':'⏱ En curso'} · desde ${fmtDT(lt.started_at)} · <b>${hhmm(taskSeconds(lt))}</b>${own?`<br><a href="#" onclick="manualOn();return false">El reloj no quedó bien: corregir las horas</a>`:''}</div>`}
+<label>Equipo, instalación o lugar</label>${lt&&lt.machine_label?`<div class="title">🏭 ${esc(lt.machine_label)}</div>`:machPick()}
+${lt&&!lt.via_qr?`<div class="muted small" style="margin-top:4px">📋 ${esc(lt.description)}</div>`:''}
+${man&&!lt&&pend.length?`<label>¿Era una tarea asignada? (opcional)</label><select onchange="D.taskId=this.value;saveDraft();render()"><option value="">No, fue un trabajo no programado</option>${pend.map(t=>`<option value="${t.id}">${esc(t.description.slice(0,50)+' · '+(t.machine_label||'').split(' · ')[0])}</option>`).join('')}</select>`:''}
 <label>Trabajo realizado / falla encontrada</label><textarea id="dDesc" oninput="D.desc=this.value;saveDraft()" placeholder="Qué falla tenía y qué se hizo">${esc(D.desc)}</textarea>
-<label>Estado</label><div class="seg" style="margin:0">${['terminado','en_proceso','pendiente'].map(s=>`<button class="${D.status===s?'on':''}" onclick="D.status='${s}';saveDraft();render()">${STATUS[s][0]}</button>`).join('')}</div>
+${run?`<label>¿Quedó terminado?</label><div class="seg" style="margin:0">${[['terminado','Sí, terminado'],['en_proceso','No, sigue después']].map(([k,l])=>`<button class="${(D.status==='terminado')===(k==='terminado')?'on':''}" onclick="D.status='${k}';saveDraft();render()">${l}</button>`).join('')}</div>`:''}
 ${helpBoxReg(lt)}
 <label>Repuestos usados <span class="muted small" style="font-weight:400">(se descuentan del inventario)</span></label>
 <div id="dParts">${D.parts.map((p,i)=>`<div class="partrow"><select onchange="D.parts[${i}].id=this.value;saveDraft()">${partOptions(p.id)}</select><input type="number" min="1" step="any" inputmode="decimal" value="${esc(p.qty)}" oninput="D.parts[${i}].qty=this.value;saveDraft()"><button onclick="D.parts.splice(${i},1);saveDraft();render()" aria-label="Quitar">×</button></div>`).join('')}</div>
@@ -682,10 +738,8 @@ ${helpBoxReg(lt)}
 <div class="thumbs">${D.photos.map((u,i)=>`<div><img src="${esc(u)}" alt="Foto ${i+1}"><button onclick="D.photos.splice(${i},1);saveDraft();render()" aria-label="Quitar foto">×</button></div>`).join('')}</div>
 ${D.photos.length<MAX_PHOTOS?phBtns('phBtn','addPhotos'):''}
 <label>Aviso para el siguiente turno (opcional)</label><textarea id="dNext" style="min-height:64px" oninput="D.next=this.value;saveDraft()" placeholder="Qué quedó pendiente, qué hay que vigilar…">${esc(D.next)}</textarea>
-${(()=>{const fin=lt&&lt.status==='en_proceso'&&lt.assigned_to===myId();return `<button class="btn block" style="min-height:64px;font-size:18px;background:#f0c419;color:#3d2e00" onclick="saveWork(this)">💾 GUARDAR Y FINALIZAR TAREA</button><p class="muted small" style="text-align:center;margin:4px 0 0">${fin?`Al guardar queda registrada la hora de fin (⏱ ${hhmm(taskSeconds(lt))} hasta ahora).`:'Al guardar queda registrado el trabajo.'}</p>`})()}
-<button class="btn ghost block sm" onclick="if(confirm('¿Borrar lo escrito?')){D=emptyDraft();saveDraft();render()}">Limpiar formulario</button></div>
-<div class="card"><h3>Cerrar turno</h3><p class="muted small">Registra el fin de tu turno con el aviso de arriba para el turno entrante. Si hay un trabajo cargado sin guardar, primero guardalo.</p><button class="btn sec block" onclick="closeShift(this)">🔚 Cerrar mi turno</button></div>`;
-}
+<button class="btn block" style="min-height:64px;font-size:18px;${Y}" onclick="saveWork(this)">💾 ${man?'GUARDAR TRABAJO':run&&D.status!=='terminado'?'GUARDAR Y DEJAR EN PAUSA':run?'GUARDAR Y FINALIZAR TAREA':'GUARDAR TRABAJO'}</button>
+<p class="muted small" style="text-align:center;margin:4px 0 0">${run?(D.status==='terminado'?'Al guardar queda registrada la hora de fin.':'El reloj se frena. Cuando sigas, tocá «Reanudar».'):'Al guardar queda registrado el trabajo.'}</p></div>`}
 /* V12.36: equipo que no está en la lista → se agrega a Máquinas (con código y QR) al guardar */
 const machSectors=()=>[...new Set(MACHINES.map(m=>m.sector).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
 const addMachBox=(chk,onChk,sel,onSel,cur,on)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" style="width:auto" ${chk?'id="'+chk+'"':''} ${on?'checked':''} ${onChk?'onchange="'+onChk+'"':''}> ➕ Es un equipo nuevo: agregarlo a la lista de máquinas (se le genera su código y su QR). <b>No lo tildes si es un lugar</b> (baño, depósito, pared…)</label><label>Sector del equipo</label><select ${sel?'id="'+sel+'"':''} ${onSel?'onchange="'+onSel+'"':''}>${machSectors().map(s=>`<option ${(cur||'Producción')===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
@@ -717,8 +771,14 @@ function helpBoxReg(lt){if(S.v11Missing)return '';const prev=lt?helpersOf(lt.id)
 <div>${prev.map(u=>chip(u,false)).join('')}${sel.map(u=>chip(u,true)).join('')}</div>
 ${free.length?`<div class="row"><select id="regHelp"><option value="">Elegí operario…</option>${free.map(p=>`<option value="${p.id}">${esc(p.first_name+' '+(p.last_name||''))}</option>`).join('')}</select><button class="btn sec sm" style="flex:0 0 auto" onclick="const u=$('regHelp').value;if(!u)return toast('Elegí el operario','bad');D.helpers=[...(D.helpers||[]),u];saveDraft();render()">＋ Agregar operario</button></div>`:''}`}
 async function saveWork(btn){
-  let label=draftLabel();const desc=D.desc.trim();if(D.machine==='__other'&&D.addM===true&&!D.addS)D.addS=machSectors().includes('Producción')?'Producción':(machSectors()[0]||'');
+  const lt0=S.tasks.find(t=>t.id===D.taskId),man=D.manual;let label=lt0?.machine_label||draftLabel();const desc=D.desc.trim();if(D.machine==='__other'&&D.addM===true&&!D.addS)D.addS=defSector();
+  if(!man&&!lt0?.started_at){toast('Primero empezá el trabajo','bad');return render()}
+  let mt=null,why='';if(man){D.status='terminado';mt=manTimes(man);why=manWhys(lt0).includes(man.why)?man.why:'';
+    if(!mt)return toast('Poné a qué hora empezaste y a qué hora terminaste','bad');if(mt.b>Date.now()+6e4)return toast('La hora de fin todavía no pasó. Revisá el día y las horas.','bad');
+    if(mt.secs>16*3600)return toast('Son más de 16 horas: revisá las horas','bad');if(!why)return toast('Elegí el motivo','bad')}
+  else if(!(lt0.status==='en_proceso'&&lt0.assigned_to===myId()))D.status='terminado';else if(D.status!=='terminado')D.status='en_proceso';
   if(!label)return toast('Elegí el equipo','bad');if(!desc)return toast('Describí el trabajo realizado','bad');
+  if(mt&&mt.secs>8*3600&&!confirm('Cargaste '+hhmm(mt.secs)+'. ¿Está bien?'))return;
   const parts=D.parts.filter(p=>p.id);
   for(const p of parts){const it=S.inv.find(i=>i.id===p.id),q=qIn(it,p.qty);
     if(!Number.isInteger(q)||q<=0)return toast('Revisá las cantidades de repuestos','bad');
@@ -727,9 +787,10 @@ async function saveWork(btn){
   const m=MACHINES.find(x=>machineLabel(x)===label);
   const partsText=parts.map(p=>{const it=S.inv.find(i=>i.id===p.id);return `${it?.part_code||''} ${it?.part_name||''} x${p.qty}`.trim()}).join('; ');
   await busy(btn,async()=>{
-    if(D.machine==='__other'&&D.addM===true&&label){try{label=await quickMachine(label,D.addS)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
-    /* V12.26: si hay una tarea mía en curso en esta máquina (p. ej. iniciada con QR), el registro se vincula solo y la tarea se finaliza */
-    if(!D.taskId||!S.tasks.some(t=>t.id===D.taskId)){const ct=S.tasks.find(t=>t.assigned_to===myId()&&t.status==='en_proceso'&&t.machine_label===label);if(ct)D.taskId=ct.id}
+    if(!lt0?.machine_label&&D.machine==='__other'&&D.addM===true&&label){try{label=await quickMachine(label,D.addS)}catch(e){toast('No se pudo agregar el equipo a la lista: '+e.message,'bad')}}
+    if(man){try{const r=await rpc('register_manual_work',{p_machine_label:label,p_description:desc,p_start:mt.a.toISOString(),p_end:mt.b.toISOString(),p_reason:why,p_task_id:D.taskId||null});const nt=Array.isArray(r)?r[0]:r;
+        const i=S.tasks.findIndex(x=>x.id===nt.id);if(i>=0)S.tasks[i]=nt;else S.tasks.unshift(nt);D.taskId=nt.id;D.manual=null;saveDraft()}
+      catch(e){return toast('No se guardó: '+e.message,'bad')}}
     const hl=[...new Set(D.helpers||[])],hTask=D.taskId&&S.tasks.some(t=>t.id===D.taskId)?D.taskId:'';
     const body={user_id:myId(),machine_label:label,description:desc+(hl.length&&!hTask?'\n👥 Con: '+hl.map(nameOf).join(', '):''),status:D.status,spare_parts:partsText,handover_notes:D.next.trim()};
     if(!S.v11Missing){body.photo_urls=D.photos;body.work_task_id=D.taskId||null}
@@ -740,17 +801,20 @@ async function saveWork(btn){
       try{await rpc('register_spare_part_movement',{p_part_id:p.id,p_movement_type:'retiro',p_quantity:qIn(it,p.qty),p_machine_code:m?.id||null,p_machine_name:m?.name||label,p_work_task_id:D.taskId||null,p_unit_cost:null,p_notes:'Trabajo: '+desc.slice(0,120),p_original_movement_id:null})}
       catch(e){fails.push((it?.part_name||'repuesto')+': '+e.message)}}
     if(hTask)for(const u of hl){if(helpersOf(hTask).includes(u))continue;try{await rpc('add_task_helper',{p_task_id:hTask,p_user_id:u});S.helpers.push({task_id:hTask,user_id:u,added_by:myId()})}catch(e){fails.push('Operario '+nameOf(u)+': '+e.message)}}
-    const keepStatus=D.status;D=emptyDraft();saveDraft();
+    const keepStatus=D.status;dropDraft(D.taskId);D=emptyDraft();saveDraft();
     const lt=S.tasks.find(t=>t.id===body.work_task_id);let tmsg='';
     if(lt){try{if(lt.via_qr)await rpc('set_qr_task_description',{p_task_id:lt.id,p_description:desc});
-      if(keepStatus==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){if(lt.paused_at)await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'reanudar'});const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}}catch(e){}}
+      if(keepStatus==='terminado'&&lt.status==='en_proceso'&&lt.assigned_to===myId()){const r=await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'finalizar'});tmsg=' · ⏱ '+hhmm(taskSeconds(Array.isArray(r)?r[0]:r))}
+      else if(keepStatus==='en_proceso'&&lt.status==='en_proceso'&&!lt.paused_at&&lt.assigned_to===myId()){await rpc('maintenance_task_action',{p_task_id:lt.id,p_action:'pausar'});tmsg=' · ⏸ en pausa'}
+      else if(lt.manual_time)tmsg=' · ✍️ '+hhmm(taskSeconds(lt))}catch(e){fails.push('La hora de fin: '+e.message+' (finalizá la tarea desde Tareas)')}}
     if(fails.length)alert('El trabajo se guardó, pero esto NO se pudo registrar:\n\n'+fails.join('\n')+'\n\nRevisalo o avisá al jefe.');
     else toast((parts.length?'Trabajo guardado y repuestos descontados':'Trabajo guardado')+tmsg,'good');
     go('inicio');refresh();
   });
 }
 async function closeShift(btn){
-  if(draftLabel()||D.desc.trim()||D.parts.some(p=>p.id)||D.photos.length)return toast('Tenés un trabajo cargado sin guardar. Guardalo o limpiá el formulario antes de cerrar el turno.','bad');
+  const run=activeWork().filter(t=>!t.paused_at);if(run.length)return toast('Tenés un trabajo con el reloj corriendo ('+(run[0].machine_label||run[0].description)+'). Finalizalo o pausalo antes de cerrar el turno.','bad');
+  if(D.desc.trim()||D.parts.some(p=>p.id)||D.photos.length)return toast('Tenés un trabajo cargado sin guardar. Guardalo o limpiá el formulario antes de cerrar el turno.','bad');
   if(!confirm('¿Cerrar tu turno?'))return;
   await busy(btn,async()=>{try{await api('/rest/v1/shift_parts',{method:'POST',prefer:'return=minimal',body:{user_id:myId(),machine_label:'',description:'Cierre de turno',status:'cierre',spare_parts:'',handover_notes:D.next.trim()}});
     D=emptyDraft();saveDraft();toast('Turno cerrado. ¡Buen descanso!','good');await refresh();go('inicio')}catch(e){toast(e.message,'bad')}});
@@ -792,7 +856,7 @@ function vRepuestos(){
   let list=S.inv.filter(i=>!q||[i.part_code,i.part_name,i.machine_name,i.machine_code,i.storage_location,partMachText(i)].some(v=>String(v||'').toLowerCase().includes(q)));
   if(S.invMach)list=list.filter(i=>partFits(i,S.invMach)||partIsGeneral(i));
   if(S.invLow)list=list.filter(i=>Number(i.stock_quantity)<=Number(i.minimum_stock));
-  list=list.filter(i=>!partSec(i));
+  list=sortParts(list.filter(i=>!partSec(i)));
   const types=[['retiro','Retiro'],['devolucion','Devolución']];if(MV.type==='entrada')MV.type='retiro';
   const opens=myOpenWithdrawals();
   const names=Object.fromEntries(S.inv.map(i=>[i.id,i.part_code+' · '+i.part_name]));
@@ -814,9 +878,9 @@ ${(MV.type!=='devolucion'||opens.length)?`<button class="btn block ${MV.type==='
 <h2>Inventario</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un repuesto para editarlo o borrarlo del stock.</p>':''}
 <input placeholder="🔎 Buscar código, nombre o equipo" value="${esc(S.invQ)}" oninput="S.invQ=this.value;clearTimeout(window._iq);window._iq=setTimeout(()=>{const y=scrollY;render();scrollTo(0,y);const e=$('invSearch');e.focus();e.setSelectionRange(e.value.length,e.value.length)},350)" id="invSearch" style="margin-bottom:8px">
 <select onchange="S.invMach=this.value;render()" style="margin-bottom:8px"><option value="">🏭 Todas las máquinas</option>${MACHINES.map(m=>`<option value="${esc(m.id)}" ${S.invMach===m.id?'selected':''}>Sirve para ${esc(machineLabel(m))}</option>`).join('')}</select>
-<div class="seg"><button class="${!S.invLow?'on':''}" onclick="S.invLow=false;render()">Todos (${S.inv.filter(i=>!partSec(i)).length})</button><button class="${S.invLow?'on':''}" onclick="S.invLow=true;render()">Bajo mínimo (${S.inv.filter(i=>!partSec(i)&&Number(i.stock_quantity)<=Number(i.minimum_stock)).length})</button></div>
+${ordSeg()}<div class="seg"><button class="${!S.invLow?'on':''}" onclick="S.invLow=false;render()">Todos (${S.inv.filter(i=>!partSec(i)).length})</button><button class="${S.invLow?'on':''}" onclick="S.invLow=true;render()">Bajo mínimo (${S.inv.filter(i=>!partSec(i)&&Number(i.stock_quantity)<=Number(i.minimum_stock)).length})</button></div>
 ${S.v124Missing&&isBoss()?'<div class="err" style="margin-bottom:12px">Falta correr el SQL de la V12.4 en Supabase (máquinas de cada repuesto e historial de arreglos).</div>':''}
-<div class="card">${list.slice(0,300).map(i=>{const low=Number(i.stock_quantity)<=Number(i.minimum_stock),mt=partMachText(i,true),ed=S.editPart===String(i.id);return `<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div><div class="small" style="color:var(--blue)">${mt?(partIsGeneral(i)?'🔧 ':'🏭 ')+esc(mt):'<span class="muted">Sin máquina asignada</span>'}</div></div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div>${isBoss()?`<button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button>`:''}</div></div>${low?'<span class="badge b-urg">Reponer</span>':''}
+<div class="card">${list.slice(0,300).map(i=>{const low=Number(i.stock_quantity)<=Number(i.minimum_stock),mt=partMachText(i,true),ed=S.editPart===String(i.id);return `<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div><div class="small" style="color:var(--blue)">${mt?(partIsGeneral(i)?'🔧 ':'🏭 ')+esc(mt):'<span class="muted">Sin máquina asignada</span>'}</div>${loadInfo(i)}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div>${isBoss()?`<button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button>`:''}</div></div>${low?'<span class="badge b-urg">Reponer</span>':''}
 ${isBoss()&&!S.v124Missing?`<button class="btn ghost sm" style="margin-top:6px" onclick="editPartMach('${esc(String(i.id))}')">${ed?'✕ Cerrar':'✏️ Máquinas / stock'}</button>`:''}
 ${ed?`<div style="margin-top:6px"><label style="margin-top:4px">¿A qué stock pertenece?</label><div class="row"><div><select id="psec_${esc(String(i.id))}">${STK.map(x=>`<option value="${esc(x.k)}" ${partSec(i)===x.k?'selected':''}>${x.ic} ${esc(x.l)}</option>`).join('')}</select></div><div><button class="btn sec block sm" onclick="savePartSec(this,'${esc(String(i.id))}')">Guardar stock</button></div></div><label style="margin-top:8px">¿Para qué máquinas sirve ${esc(i.part_name)}?</label>${machPicker('e',partMachCodes(i))}<button class="btn block sm" style="margin-top:8px" onclick="savePartMach(this,'${esc(String(i.id))}')">Guardar máquinas</button><button class="btn ghost block sm" style="margin-top:8px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar del stock</button></div>`:''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>!partSec(S.inv.find(x=>x.id===m.part_id))).slice(0,40).map(m=>`<div class="list-item"><div class="line"><div><div class="title">${esc(names[m.part_id]||'Repuesto')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.machine_code||m.machine_name?' · '+esc(m.machine_code||m.machine_name):''}</div>${m.notes?`<div class="muted small">${esc(m.notes)}</div>`:''}</div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${fq(S.inv.find(x=>x.id===m.part_id),m.quantity)} ${MOVE[m.movement_type]||''}</span></div></div>`).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`;
@@ -839,7 +903,7 @@ function vRepSector(sec,inPl){
   const her=sec==='Herrería',si=secInfo(sec);
   /* V12.23: si la lista guardada en el celular no coincide con la actual (p. ej. cambió la planchuela), se rehace */
   if(!RS||RS.sec!==sec||!Array.isArray(RS.rows)||(her&&(RS.rows.some(r=>r.k==='fix'&&!HER_REP[r.i])||RS.rows.filter(r=>r.k==='fix').length!==HER_REP.length))){RS=rsEmpty(sec);rsSave()}
-  const mine=S.inv.filter(i=>partSec(i)===sec).sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
+  const mine=sortParts(S.inv.filter(i=>partSec(i)===sec));
   const low=i=>Number(i.stock_quantity)<=Number(i.minimum_stock);
   const ids=new Set(mine.map(i=>i.id));
   const inp=(i,f,ph,w,mode)=>`<input ${mode?`type="number" min="0" step="any" inputmode="decimal"`:''} style="${w?'width:'+w+';flex:none;':''}${mode?'text-align:center;':''}" placeholder="${ph}" value="${esc(RS.rows[i][f]??'')}" oninput="RS.rows[${i}].${f}=this.value;rsSave()">`;
@@ -859,7 +923,7 @@ ${her?'':`<button class="btn ghost sm" style="margin-top:8px" onclick="RS.rows.p
 <label>Observaciones (opcional)</label><input value="${esc(RS.notes)}" oninput="RS.notes=this.value;rsSave()" placeholder="Proveedor, remito…">
 <button class="btn block ok" style="margin-top:10px" onclick="saveRS(this)">➕ Sumar al stock</button>
 <button class="btn ghost block sm" onclick="RS=rsEmpty('${esc(sec)}');rsSave();render()">Limpiar</button></div>
-<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<input type="search" placeholder="🔎 Buscar en el stock" autocomplete="off" oninput="stockFilter(this)" style="margin-bottom:8px"><div class="card" id="secStock"><p class="muted" id="secNone" style="display:none">No hay nada con ese nombre.</p>${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b>${isSup()&&Number(i.stock_quantity)>0?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px" onclick="clearStock(this,'${esc(String(i.id))}')">🧹 Limpiar</button></div>`:''}${isBoss()?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button></div>`:''}</div></div></div>`).join('')}${her?HER_REP.filter(h=>!mine.some(i=>String(i.part_name).trim().toLowerCase()===h[0].toLowerCase())).map(h=>`<div class="list-item"><div class="line"><div><div class="title">${esc(h[0])}</div><span class="badge b-urg">Sin cargar</span></div><div style="text-align:right"><b style="font-size:20px;color:#b42318">0${h[2]?' m':''}</b></div></div></div>`).join(''):''}${!mine.length&&!her?'<p class="muted">Todavía no hay nada cargado.</p>':''}</div>
+<h2>${isBoss()?'Stock de '+esc(si.l):'Mi stock'}</h2>${isBoss()?'<p class="muted small" style="margin-top:-6px">👆 Tocá un ítem para borrarlo del stock.</p>':''}<input type="search" placeholder="🔎 Buscar en el stock" autocomplete="off" oninput="stockFilter(this)" style="margin-bottom:8px">${ordSeg()}<div class="card" id="secStock"><p class="muted" id="secNone" style="display:none">No hay nada con ese nombre.</p>${mine.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer"><div class="line"><div><div class="title">${esc(i.part_name)}</div>${i.storage_location?`<div class="muted small">📍 ${esc(i.storage_location)}</div>`:''}${low(i)&&Number(i.minimum_stock)>0?'<span class="badge b-urg">Reponer</span>':''}${loadInfo(i)}</div><div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${Number(i.stock_quantity)<=0?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b>${isSup()&&Number(i.stock_quantity)>0?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px" onclick="clearStock(this,'${esc(String(i.id))}')">🧹 Limpiar</button></div>`:''}${isBoss()?`<div><button class="btn ghost sm" style="margin-top:4px;padding:3px 8px;font-size:12px;color:#b42318;border-color:#f5b5ad" onclick="delSpare(this,'${esc(String(i.id))}')">🗑 Borrar</button></div>`:''}</div></div></div>`).join('')}${her?HER_REP.filter(h=>!mine.some(i=>String(i.part_name).trim().toLowerCase()===h[0].toLowerCase())).map(h=>`<div class="list-item"><div class="line"><div><div class="title">${esc(h[0])}</div><span class="badge b-urg">Sin cargar</span></div><div style="text-align:right"><b style="font-size:20px;color:#b42318">0${h[2]?' m':''}</b></div></div></div>`).join(''):''}${!mine.length&&!her?'<p class="muted">Todavía no hay nada cargado.</p>':''}</div>
 <p class="muted small">${isBoss()?`Lo usado se descuenta cuando ${her?'Fabián':'Agustín'} lo anota en su planilla.`:`Lo que usás se descuenta solo cuando lo anotás en tu <a href="#" onclick="${inPl?"S.plTab='nueva';render()":`openSecPl('${esc(sec)}')`};return false">planilla del día</a>.`}</p>
 <div class="card alta" style="cursor:pointer" onclick="go('pedidos')"><div class="line"><div><div class="title">📦 Pedir materiales</div><div class="muted small">Le avisa al supervisor</div></div><span class="muted">›</span></div></div>
 <h2>Últimos movimientos</h2><div class="card">${S.moves.filter(m=>ids.has(m.part_id)).slice(0,30).map(m=>{const it=S.inv.find(x=>x.id===m.part_id);return `<div class="list-item"><div class="line"><div><div class="title">${esc(it?.part_name||'')}</div><div class="muted small">${esc(nameOf(m.performed_by))} · ${fmtDT(m.created_at)}${m.notes?' · '+esc(m.notes):''}</div></div><span class="badge ${m.movement_type==='retiro'?'b-urg':'b-ok'}">${m.movement_type==='retiro'?'−':'+'}${esc(fq(it,m.quantity))}</span></div></div>`}).join('')||'<p class="muted">Sin movimientos.</p>'}</div>`}
@@ -947,16 +1011,16 @@ async function saveIngreso(btn){
 function invMachNames(i){const l=partMachCodes(i);if(l.includes(GEN))return ['🔧 Uso general (cualquier máquina)'];return l.map(c=>{const m=MACHINES.find(x=>x.id===c);return m?machineLabel(m):c})}
 function vInventario(){
   const q=(S.invQ2||'').toLowerCase(),byM=S.invBy==='maq',low=i=>Number(i.stock_quantity)<=Number(i.minimum_stock);
-  let list=[...S.inv].sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
+  let list=sortParts(S.inv);
   if(q)list=list.filter(i=>[i.part_code,i.part_name,i.storage_location,secInfo(partSec(i)).l,...invMachNames(i)].some(v=>String(v||'').toLowerCase().includes(q)));
   list=isBoss()?secFilter(list,S.stk2??'todos'):list.filter(i=>partSec(i)===mySec());
   const head=`<button class="btn ghost sm" onclick="go('repuestos')">← Repuestos</button><h2>📋 Inventario de repuestos</h2>
 <div class="seg"><button class="${!byM?'on':''}" onclick="S.invBy='rep';render()">Por repuesto</button><button class="${byM?'on':''}" onclick="S.invBy='maq';render()">Por máquina</button></div>
-${isBoss()?secSeg('stk2','todos'):''}
+${ordSeg()}${isBoss()?secSeg('stk2','todos'):''}
 <input id="inv2Search" placeholder="🔎 Buscar repuesto, código o máquina" value="${esc(S.invQ2||'')}" oninput="S.invQ2=this.value;clearTimeout(window._iq2);window._iq2=setTimeout(()=>{render();const e=$('inv2Search');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)" style="margin-bottom:8px">
 <div class="line" style="margin-bottom:10px"><div class="muted small">${list.length} repuesto${list.length===1?'':'s'} · ${list.filter(low).length} bajo mínimo</div><button class="btn sec sm" onclick="invDownload(this)">⬇️ Excel</button></div>`;
   const qtyBox=i=>`<div style="text-align:right"><b style="font-size:20px;white-space:nowrap;${low(i)?'color:#b42318':''}">${esc(fq(i,i.stock_quantity))}</b><div class="muted small">mín. ${esc(fq(i,i.minimum_stock))}</div></div>`;
-  const partHead=i=>`<div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div></div>${qtyBox(i)}</div>`;
+  const partHead=i=>`<div class="line"><div><div class="title">${esc(i.part_name)}${secBadge(i)}</div><div class="muted small">${esc(i.part_code)}${i.storage_location?' · 📍 '+esc(i.storage_location):''}</div>${loadInfo(i)}</div>${qtyBox(i)}</div>`;
   if(!byM)return head+`<div class="card">${list.map(i=>{const ms=invMachNames(i);return `<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer">${partHead(i)}
 <div class="small" style="margin-top:4px;color:var(--blue)">${ms.length?ms.map(t=>(t.startsWith('🔧')?'':'🏭 ')+esc(t)).join('<br>'):'<span class="muted">Sin máquina asignada</span>'}</div>${low(i)?'<span class="badge b-urg" style="margin-top:4px">Reponer</span>':''}</div>`}).join('')||'<p class="muted">No hay repuestos para mostrar.</p>'}</div>`;
   const groups=[];
@@ -965,10 +1029,10 @@ ${isBoss()?secSeg('stk2','todos'):''}
   const none=list.filter(i=>!partMachCodes(i).length);if(none.length)groups.push(['Sin máquina asignada',none]);
   return head+(groups.map(([t,ps])=>`<details class="card" ${q?'open':''}><summary><b>${esc(t)}</b> <span class="muted small">· ${ps.length} repuesto${ps.length===1?'':'s'}${ps.some(low)?` · <span style="color:#b42318">${ps.filter(low).length} bajo mínimo</span>`:''}</span></summary>${ps.map(i=>`<div class="list-item" data-part="${esc(String(i.id))}" onclick="partTap(event,this)" style="cursor:pointer">${partHead(i)}</div>`).join('')}</details>`).join('')||'<div class="card muted">No hay repuestos para mostrar.</div>');
 }
-function invSheet(){const list=[...S.inv].sort((a,b)=>String(a.part_name).localeCompare(String(b.part_name),'es'));
+function invSheet(){const list=sortParts(S.inv);
   return {name:'Inventario',title:'Inventario de repuestos',sub:`${list.length} repuestos · generado ${fmtDT(new Date())} por ${nameOf(myId())}`,
-    head:['Código','Repuesto','Sector del stock','Unidad','Stock','Stock mínimo','Reponer','Ubicación','Máquinas'],w:[14,40,16,9,8,10,9,18,70],
-    rows:list.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,unitName(i),isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity)||0,isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock)||0,Number(i.stock_quantity)<=Number(i.minimum_stock)?'SÍ':'',i.storage_location||'',invMachNames(i).join(' / ').replace('🔧 ','')])}}
+    head:['Código','Repuesto','Sector del stock','Unidad','Stock','Stock mínimo','Reponer','Ubicación','Última carga','Cargó','Máquinas'],w:[14,40,16,9,8,10,9,18,18,24,70],
+    rows:list.map(i=>[i.part_code,i.part_name,secInfo(partSec(i)).l,unitName(i),isCm(i)?{n:i.stock_quantity/100,f:2}:Number(i.stock_quantity)||0,isCm(i)?{n:i.minimum_stock/100,f:2}:Number(i.minimum_stock)||0,Number(i.stock_quantity)<=Number(i.minimum_stock)?'SÍ':'',i.storage_location||'',loadsOf(i)[0]?fmtDT(loadsOf(i)[0].created_at):'',loadsOf(i)[0]?nameOf(loadsOf(i)[0].performed_by):'',invMachNames(i).join(' / ').replace('🔧 ','')])}}
 function valSheet(){const ord=k=>STK.findIndex(x=>x.k===k);
   const list=[...S.inv].sort((a,b)=>ord(partSec(a))-ord(partSec(b))||String(a.part_name).localeCompare(String(b.part_name),'es'));
   const n=list.length,last=3+n,rg=c=>`${c}4:${c}${last}`;
@@ -1488,7 +1552,7 @@ async function saveUser(btn,id){const g=k=>$(k+id),p=S.profiles.find(x=>x.id===i
 function vAyuda(){return `<button class="btn ghost sm" onclick="go(session&&S.me?.approved?'mas':'login')">← Volver</button><h2>Ayuda</h2>
 <div class="card"><h3>📱 Instalar en iPhone</h3><ol class="small"><li>Abrí el enlace en <b>Safari</b> (si se abre en WhatsApp, tocá los tres puntos → Abrir en Safari).</li><li>Tocá el botón <b>Compartir</b> (cuadrado con flecha).</li><li>Elegí <b>Agregar a pantalla de inicio</b> → <b>Agregar</b>.</li></ol>
 <h3>🤖 Instalar en Android</h3><ol class="small"><li>Abrí el enlace en <b>Chrome</b> (si se abre dentro de WhatsApp, tocá los tres puntos → <b>Abrir en Chrome</b>).</li><li>Si aparece el botón amarillo <b>Instalar la app</b>, tocalo.</li><li>Si no, menú de tres puntos ⋮ → <b>Instalar aplicación</b> o <b>Agregar a pantalla principal</b> → <b>Instalar</b>.</li><li>Buscá el ícono de Facilitas en el menú de aplicaciones o en la pantalla principal.</li></ol>${installBox()}</div>
-<div class="card"><h3>Uso diario</h3><ul class="small"><li><b>Inicio:</b> al empezar el turno, leé las novedades y los avisos del turno anterior.</li><li><b>Tareas:</b> tocá Iniciar cuando empezás, Pausar si te interrumpen y Finalizar al terminar. Si te ayudó un compañero, tocá <b>👥 Sumar compañero</b> en la tarea.</li><li><b>Fallas sin tarea asignada:</b> usá <b>＋ Registrar trabajo operario</b> (escaneá el QR para empezar y guardá al terminar).</li><li><b>Fotos:</b> al registrar el trabajo, sacá hasta 3 fotos. Van al informe diario.</li><li><b>📷 Registrar trabajo:</b> lo primero es <b>Escanear QR de la máquina</b>; la máquina se completa sola. Si la etiqueta no se lee, elegila de la lista.</li><li><b>📥 Ingresó un repuesto:</b> en Repuestos, arriba de todo. Elegí el repuesto y la cantidad (o «Es un repuesto nuevo» si no está en la lista) y tocá Sumar al inventario. Lo puede hacer cualquiera.</li><li><b>📋 Inventario:</b> en Repuestos → INVENTARIO están todos los repuestos con su stock y las máquinas para las que sirven. Podés verlo «Por repuesto» o «Por máquina», buscar y bajarlo a Excel.</li><li><b>📦 Pedidos:</b> en Repuestos → Pedir repuestos o insumos. Le llega el aviso al supervisor. Cuando el repuesto ingresa al inventario, el pedido sale de Pendientes y queda en el <b>Historial</b>.</li><li><b>🔔 Avisos:</b> en Más → Mi perfil y avisos, activá los avisos para que te llegue cada tarea nueva (en iPhone, primero instalá la app).</li><li><b>Registrar:</b> cargá cada trabajo con los repuestos usados. Los repuestos se descuentan solos del inventario.</li><li><b>Repuestos:</b> retiros sueltos, devoluciones e ingresos de stock (jefe).</li><li>Al terminar la jornada, <b>Cerrar mi turno</b> con un aviso para el que entra.</li><li class="pm"><b>🛠 Preventivo:</b> en Más → Preventivo del mes están las tareas del plan para cada día. Cuando te asignan una, te llega como cualquier tarea (dice «Preventivo»). Iniciala y finalizala igual que siempre: así queda como hecha.</li><li><b>📷 QR de las máquinas:</b> cada máquina tiene una etiqueta. Tocá <b>Escanear máquina</b> en Inicio (o en Máquinas), apuntá a la etiqueta y se abre la ficha de esa máquina: registrar trabajo, emergencia y tareas. La primera vez, el celular pide permiso para la cámara: tocá Permitir.</li><li><b>📣 Avisos:</b> los avisos del jefe o del supervisor aparecen arriba de todo en Inicio y en Más → Avisos.</li></ul>
+<div class="card"><h3>Uso diario</h3><ul class="small"><li><b>Inicio:</b> al empezar el turno, leé las novedades y los avisos del turno anterior.</li><li><b>Tareas:</b> tocá Iniciar cuando empezás, Pausar si te interrumpen y Finalizar al terminar. Si te ayudó un compañero, tocá <b>👥 Sumar compañero</b> en la tarea.</li><li><b>Fallas sin tarea asignada:</b> usá <b>＋ Registrar trabajo operario</b> (escaneá el QR para empezar y guardá al terminar).</li><li><b>Fotos:</b> al registrar el trabajo, sacá hasta 3 fotos. Van al informe diario.</li><li><b>📷 Registrar trabajo:</b> lo primero es <b>Escanear QR de la máquina</b>; la máquina se completa sola. Si la etiqueta no se lee, elegila de la lista.</li><li><b>📥 Ingresó un repuesto:</b> en Repuestos, arriba de todo. Elegí el repuesto y la cantidad (o «Es un repuesto nuevo» si no está en la lista) y tocá Sumar al inventario. Lo puede hacer cualquiera.</li><li><b>📋 Inventario:</b> en Repuestos → INVENTARIO están todos los repuestos con su stock y las máquinas para las que sirven. Podés verlo «Por repuesto» o «Por máquina», buscar y bajarlo a Excel.</li><li><b>📦 Pedidos:</b> en Repuestos → Pedir repuestos o insumos. Le llega el aviso al supervisor. Cuando el repuesto ingresa al inventario, el pedido sale de Pendientes y queda en el <b>Historial</b>.</li><li><b>🔔 Avisos:</b> en Más → Mi perfil y avisos, activá los avisos para que te llegue cada tarea nueva (en iPhone, primero instalá la app).</li><li><b>Registrar:</b> primero <b>empezá</b> el trabajo (con el QR, desde tu tarea o eligiendo el equipo) y recién ahí se abre el formulario. Al terminar, tocá <b>Guardar y finalizar</b>. Va un trabajo a la vez: si te llaman por otro, el anterior queda en pausa. Si fue una <b>emergencia</b>, o no tenías celular o señal, usá <b>«Ya lo hice y no pude iniciarlo»</b> y poné las horas reales. Los repuestos se descuentan solos del inventario.</li><li><b>Repuestos:</b> retiros sueltos, devoluciones e ingresos de stock (jefe).</li><li>Al terminar la jornada, <b>Cerrar mi turno</b> con un aviso para el que entra.</li><li class="pm"><b>🛠 Preventivo:</b> en Más → Preventivo del mes están las tareas del plan para cada día. Cuando te asignan una, te llega como cualquier tarea (dice «Preventivo»). Iniciala y finalizala igual que siempre: así queda como hecha.</li><li><b>📷 QR de las máquinas:</b> cada máquina tiene una etiqueta. Tocá <b>Escanear máquina</b> en Inicio (o en Máquinas), apuntá a la etiqueta y se abre la ficha de esa máquina: registrar trabajo, emergencia y tareas. La primera vez, el celular pide permiso para la cámara: tocá Permitir.</li><li><b>📣 Avisos:</b> los avisos del jefe o del supervisor aparecen arriba de todo en Inicio y en Más → Avisos.</li></ul>
 <h3>Para el jefe y el supervisor</h3><ul class="small"><li class="pm"><b>Plan preventivo</b> (Más, solo el supervisor): las tareas de cada máquina, con frecuencia, horas, técnicos y horas de parada. Tocá una tarea para cambiarla o desactivarla; «＋ Agregar tarea» para sumar una. «Descargar plan en Excel» lo baja con el formato del plan.</li><li class="pm"><b>Preventivo del mes</b>: la app genera sola los preventivos del mes y del siguiente (todos los días a las 8:05). Las tareas que paran la máquina más de 1 hora caen en días que no se produce; el resto, en días hábiles. Asigná cada una al operario, cambiale la fecha o cancelala.</li><li><b>Calendario de producción</b> (solo el supervisor lo cambia): lunes a viernes se produce, feriados incluidos. Marcá el sábado que se trabaja y los feriados que no. Después, en Preventivo, tocá «Reprogramar según calendario».</li><li><b>Máquinas</b>: «＋ Agregar máquina» (podés copiarle el plan de otra parecida), «Editar máquina» y «Dar de baja» desde la ficha. Las dadas de baja no se borran y se pueden reactivar.</li><li><b>Criticidad</b> (ficha de cada máquina): 5 criterios — producción 40%, alternativa 25%, frecuencia 13%, inocuidad 12% e impacto económico por insumos de reemplazo 10%. Se puede guardar incompleta (queda «INCOMPLETO»). 🚨 Rojo = ALTA, naranja = MEDIA, verde = BAJA. Si tildás <b>⛔ No funciona</b>, la criticidad queda nula y cargás el valor del arreglo: repuestos con su valor y mano de obra externa.</li>
 <li><b>Borrar tareas</b> (solo el supervisor): en una tarea pendiente o en proceso, «🗑 Borrar». Se elimina como si no hubiera existido y no se puede deshacer. Las terminadas no se borran.</li>
 <li><b>🔩 Repuestos por máquina</b> (V12.4): al dar de alta un repuesto, tildá todas las máquinas para las que sirve, o «Uso general». En los repuestos ya cargados, tocá «✏️ Máquinas». En Repuestos podés filtrar por máquina, y en la ficha de cada máquina aparece «Repuestos que le sirven».</li><li><b>📜 Cambios y arreglos anteriores</b> (V12.4, jefe y supervisor): en la ficha de cada máquina, debajo de la criticidad, tocá «＋ Agregar cambio o arreglo anterior». Alcanza con el mes o el año si no te acordás el día. Los operarios lo ven pero no lo cambian. Sale también en el Excel (hoja «Historial máquinas»).</li><li><b>Etiquetas QR</b>: si agregás una máquina o se rompe una etiqueta, en la ficha de la máquina tocá «🏷️ Etiqueta QR»: baja una imagen para imprimir a 5 × 5 cm.</li><li><b>Mandar aviso</b>: en Más → Avisos, a una persona o a todo el equipo. Les llega al celular.</li><li class="pm"><b>Informes</b>: el Excel trae el preventivo plan vs. real y el cumplimiento por máquina.</li></ul>
@@ -1833,6 +1897,21 @@ async function dailyNow(btn){const m=(h,c='info')=>{const e=$('dMsg');if(e)e.inn
 function setRange(k){const d=new Date();let a,b;if(k==='mes'){a=new Date(d.getFullYear(),d.getMonth(),1);b=d}else if(k==='ant'){a=new Date(d.getFullYear(),d.getMonth()-1,1);b=new Date(d.getFullYear(),d.getMonth(),0)}else{a=new Date(d-6*864e5);b=d}
   S.iFrom=a.toLocaleDateString('en-CA');S.iTo=b.toLocaleDateString('en-CA');render()}
 async function fetchAll(path){let out=[],from=0;for(;;){const r=await api(path+'&limit=1000&offset='+from);out=out.concat(r);if(r.length<1000)return out;from+=1000}}
+/* V12.39: control de tiempos. La misma función está en informe-diario (Supabase): si se cambia una, cambiar la otra. */
+function timeControl(parts,tasks,name,secs){const T=new Map(tasks.map(t=>[t.id,t])),by=new Map(),rev=[],tot={n:0,reloj:0,mano:0,sin:0,corto:0,largo:0,curso:0};
+  for(const p of parts){if(p.status==='cierre')continue;const t=T.get(p.work_task_id),o=by.get(p.user_id)||{n:0,reloj:0,mano:0,sin:0,corto:0,largo:0,curso:0};by.set(p.user_id,o);
+    const s=t&&t.started_at?secs(t):0,add=k=>{o[k]++;tot[k]++};add('n');let txt='';
+    if(!t||!t.started_at){add('sin');txt='Sin tiempo'}
+    else if(t.manual_time){add('mano');txt='Cargado a mano'}
+    else{add('reloj');if(!t.finished_at)add('curso');else if(s<180){add('corto');txt='Menos de 3 minutos'}}
+    if(t&&t.started_at&&s>8*3600){add('largo');txt=(txt?txt+' · ':'')+'Más de 8 horas'}
+    if(txt)rev.push({p,t,s,txt})}
+  const pc=o=>o.n?Math.round(o.reloj*100/o.n)+'%':'';
+  return {tot,rev,head:['Operario','Trabajos','Con reloj','% con reloj','Cargados a mano','Sin tiempo','Menos de 3 min','Más de 8 h','Todavía abiertos'],w:[30,11,11,13,17,12,16,12,17],
+    nota:'«Menos de 3 min»: probablemente se tocó empezar y finalizar juntos. «Más de 8 h»: probablemente quedó el reloj corriendo.',
+    rows:[...by].map(([id,o])=>[name(id),o.n,o.reloj,pc(o),o.mano,o.sin,o.corto,o.largo,o.curso]).sort((a,b)=>b[1]-a[1]),
+    revHead:['Fecha','Operario','Equipo','Trabajo','Qué revisar','Inicio','Fin','Horas','Motivo (si se cargó a mano)'],revW:[16,22,32,50,24,16,16,10,40],
+    resumen:[['Trabajos con reloj',tot.reloj],['   de ellos, de menos de 3 minutos',tot.corto],['Trabajos cargados a mano',tot.mano],['Trabajos sin tiempo',tot.sin],['Trabajos de más de 8 horas',tot.largo]]}}
 async function buildReport(){
   const from=$('iFrom').value,to=$('iTo').value;if(!from||!to||from>to)throw Error('Revisá las fechas');
   S.iFrom=from;S.iTo=to;
@@ -1856,15 +1935,19 @@ async function buildReport(){
   let plx=[];try{plx=await fetchAll(`/rest/v1/sector_logs?select=*&order=log_date.asc&log_date=gte.${from}&log_date=lte.${to}`)}catch{}
   const plRows=plx.flatMap(p=>{const mt=(p.materials||[]).map(m=>isCm(m)?fq(m,m.cant)+' de '+m.name:m.cant+' × '+m.name).join(', ');return (p.items||[]).map((x,k)=>({p,x,mt:k===0?mt:''}))});
   plRows.forEach(({p,x})=>P(p.user_id).works+=Number(x.cant)||1);
+  const miss=[...new Set(parts.map(p=>p.work_task_id).filter(id=>id&&!tasks.some(t=>t.id===id)))],xt=[];for(let i=0;i<miss.length;i+=80)xt.push(...await api('/rest/v1/work_tasks?select=*&id=in.('+miss.slice(i,i+80).join(',')+')'));
+  const ctl=timeControl(parts,[...tasks,...xt],nameOf,taskSeconds);
   const sheets=[
    {name:'Resumen',title:'MUNDO FACILITAS — Informe de mantenimiento',sub:period,head:['Indicador','Valor'],w:[46,18],rows:[
-     ['Trabajos registrados (partes de turno)',parts.filter(p=>p.status!=='cierre').length],['Trabajos en planillas de Herrería / Edilicio',plRows.reduce((s,{x})=>s+(Number(x.cant)||1),0)],['Cierres de turno',parts.filter(p=>p.status==='cierre').length],
+     ['Trabajos registrados (partes de turno)',parts.filter(p=>p.status!=='cierre').length],['Trabajos en planillas de Herrería / Edilicio',plRows.reduce((s,{x})=>s+(Number(x.cant)||1),0)],['Cierres de turno',parts.filter(p=>p.status==='cierre').length],...ctl.resumen,
      ['Tareas en el período',tasks.length],['Tareas terminadas',tasks.filter(t=>t.status==='terminado').length],['Tareas pendientes',tasks.filter(t=>t.status==='pendiente').length],['Tareas en proceso',tasks.filter(t=>t.status==='en_proceso').length],
      ['Tareas urgentes',tasks.filter(t=>t.priority==='urgente').length],['Emergencias cargadas por operarios',tasks.filter(t=>t.is_emergency).length],['Pedidos de repuestos/insumos',reqs.length],['Horas efectivas registradas en tareas',{n:H(tasks.reduce((s,t)=>s+taskSeconds(t),0)),f:2}],
      ['Repuestos retirados (unidades)',sumMv('retiro')],['Repuestos devueltos (unidades)',sumMv('devolucion')],['Repuestos ingresados (unidades)',sumMv('entrada')],
      ['Costo estimado de repuestos usados',{n:Math.round(cost*100)/100,f:3}],['Repuestos bajo stock mínimo (hoy)',low.length],['Máquinas con criticidad ALTA',MACHINES.filter(m=>critOf(m.id)?.level==='ALTA').length],['Máquinas que no funcionan (hoy)',MACHINES.filter(m=>critOf(m.id)?.out_of_service).length],['Valor estimado de arreglos pendientes',{n:Math.round(MACHINES.filter(m=>critOf(m.id)?.out_of_service).reduce((s,m)=>s+repairTotal(critOf(m.id)),0)*100)/100,f:3}],['Máquinas sin evaluar',MACHINES.filter(m=>!critOf(m.id)).length]]},
    {name:'Por operario',title:'Actividad por operario',sub:period,head:['Operario','Trabajos registrados','Tareas','Terminadas','Abiertas','Horas efectivas','Repuestos retirados (u.)'],w:[30,20,10,12,10,16,22],
      rows:Object.values(per).sort((x,y)=>y.secs-x.secs).map(o=>[o.name,o.works,o.tasks,o.done,o.open,{n:H(o.secs),f:2},o.parts])},
+   {name:'Control de tiempos',title:'Control de tiempos por operario',sub:period+' · '+ctl.nota,head:ctl.head,w:ctl.w,rows:ctl.rows},
+   {name:'Tiempos a revisar',title:'Trabajos con el tiempo a revisar',sub:period,head:ctl.revHead,w:ctl.revW,rows:ctl.rev.map(x=>[dt(x.p.created_at),nameOf(x.p.user_id),x.p.machine_label||'',x.p.description||'',x.txt,x.t?.started_at?dt(x.t.started_at):'',x.t?.finished_at?dt(x.t.finished_at):'',x.t?.started_at?{n:H(x.s),f:2}:'',x.t?.manual_reason||''])},
    {name:'Trabajos realizados',title:'Trabajos realizados (partes de turno y planillas de Herrería / Edilicio)',sub:period,head:['Fecha','Operario','Equipo','Estado','Trabajo realizado','Repuestos','Aviso siguiente turno','Foto 1','Foto 2','Foto 3'],w:[16,22,34,14,60,34,40,12,12,12],
      rows:[...parts.map(p=>({k:p.created_at,r:[dt(p.created_at),nameOf(p.user_id),p.machine_label||'',STATUS[p.status]?.[0]||p.status,p.description||'',p.spare_parts||'',p.handover_notes||'',...fotos(p.photo_urls)]})),
         ...plRows.map(({p,x,mt})=>({k:p.created_at||p.log_date,r:[fmtD(p.log_date),nameOf(p.user_id),secInfo(p.sector).ic+' '+secInfo(p.sector).l+(x.grupo?' · '+x.grupo:''),'Terminado',(x.cant!=null?x.cant+' × ':'')+x.tarea+(x.detalle?' — '+x.detalle:''),[x.repuestos,mt?'Total materiales de la planilla: '+mt:''].filter(Boolean).join(' · '),p.notes||'','','','']}))].sort((a,b)=>String(a.k)<String(b.k)?-1:1).map(o=>o.r)},
